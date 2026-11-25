@@ -54,7 +54,7 @@ node --test
 | `ui.js` | 共用元件：`el` / `select` / `field` / `toast` / 對話框 |
 | `booking.js` | 玩家預約畫面 |
 | `gm.js` | 主持人介面（待確認／已確認／已結束） |
-| `admin.js` | 管理員介面（劇本／場次／使用者） |
+| `admin.js` | 管理員介面（劇本／場次／使用者／異常紀錄／操作紀錄） |
 | `main.js` | 外殼與畫面切換 |
 | `route.js` | 網址路由（`?view=&tab=&sub=`）與網址名稱對照表 |
 
