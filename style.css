@@ -619,8 +619,12 @@ textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
 }
 
 /* 頁籤列右側的動作按鈕（場次整理）。頁籤本身可以水平捲動，按鈕要固定
-   在右邊不跟著捲走，所以用 margin-left:auto 推到底、並且不可壓縮。 */
-.tabs--with-action { align-items: center; }
+   在右邊不跟著捲走，所以頁籤自己包一層（.tabs__scroll）負責捲動，外層
+   不捲，按鈕放在那一層外面、不可壓縮。
+   ★ 頁籤與按鈕放在同一層捲動的話，放不下時（頁籤多、手機寬度）按鈕會被
+     推到捲動範圍的最後面，只露出半個字，看起來像版面壞了。 */
+.tabs--with-action { align-items: center; overflow-x: visible; }
+.tabs__scroll { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; }
 .tabs__action { margin-left: auto; flex: none; padding-left: 10px; }
 
 /* 註冊頁的說明框。文字裡有換行（用 \n 寫的），要讓它顯示出來。 */
