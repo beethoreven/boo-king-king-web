@@ -1,5 +1,5 @@
 /**
- * 管理員介面：劇本管理／場次管理／使用者管理。
+ * 管理員介面：劇本管理／場次管理／使用者管理／異常紀錄／操作紀錄。
  *
  * 共通模式：清單頁 + 點進去編輯。編輯是「改完一起按儲存」，不是改一格
  * 送一次——後端會逐欄比對，沒有實際變動時回 changed=false，據此決定
@@ -19,12 +19,13 @@ const SECTIONS = [
   { key: 'bookings', label: '場次管理' },
   { key: 'users', label: '使用者管理' },
   { key: 'abuse', label: '異常紀錄' },
+  { key: 'audit', label: '操作紀錄' },
 ];
 
-// 四個節的網址名稱。key 是純前端的（loadSection 用 if/else 比對，沒有進
-// API 路徑），所以本來就可以自由取名；表寫出來是為了讓「新增第五節而忘了
+// 每一節的網址名稱。key 是純前端的（loadSection 用 if/else 比對，沒有進
+// API 路徑），所以本來就可以自由取名；表寫出來是為了讓「新增一節而忘了
 // 給網址名稱」在載入時就爆掉。
-const SECTION_SLUG = { mmg: 'mmg', bookings: 'bookings', users: 'users', abuse: 'abuse' };
+const SECTION_SLUG = { mmg: 'mmg', bookings: 'bookings', users: 'users', abuse: 'abuse', audit: 'audit' };
 assertSlugs('管理員介面', SECTION_SLUG, SECTIONS.map((s) => s.key));
 const sectionRoute = slugs(SECTION_SLUG);
 
@@ -179,6 +180,7 @@ export function createAdminView({ tab, sub } = {}) {
     users: { items: [], loading: true, editing: null, snapshot: null, search: '', failed: false },
     abuse: { items: [], has_more: false, start: 1, loading: true, meta: {},
              failed: false },
+    audit: { items: [], has_more: false, start: 1, loading: true, retention: null, failed: false },
     bookings: {
       tabs: {},           // 後端給的 {key: 中文標籤}
       tabOrder: [],
@@ -270,6 +272,28 @@ export function createAdminView({ tab, sub } = {}) {
     render();
   }
 
+  async function loadAudit() {
+    const s = state.audit;
+    const mine = claim(s);
+    s.loading = true;
+    render();
+    try {
+      const d = await api.get('/api/admin/audit', { start: s.start });
+      if (stale(s, mine)) return;
+      s.items = d.items;
+      s.has_more = d.has_more;
+      s.retention = d.retention_days;
+      s.failed = false;
+    } catch (err) {
+      if (stale(s, mine)) return;
+      // 失敗要留下痕跡，不能只靠 toast（理由見 loadAbuse）。
+      s.failed = true;
+      toast(err.message, { error: true });
+    }
+    s.loading = false;
+    render();
+  }
+
   async function loadBookings() {
     const b = state.bookings;
     const mine = claim(b);
@@ -334,6 +358,7 @@ export function createAdminView({ tab, sub } = {}) {
     if (key === 'mmg') loadMmg();
     else if (key === 'users') loadUsers();
     else if (key === 'abuse') loadAbuse();
+    else if (key === 'audit') loadAudit();
     else loadBookings();
   }
 
@@ -1261,6 +1286,70 @@ export function createAdminView({ tab, sub } = {}) {
     ]));
   }
 
+  // ── 操作紀錄 ────────────────────────────────────────────
+  //
+  // 店家人員做過的管理操作，以及沒有權限卻嘗試的。跟異常紀錄不同，這一頁
+  // **只能看**：沒有清除鈕，後端也沒有刪改的路（理由見後端
+  // admin_utils/audit.py）。動作與對象的中文由後端跟著每一列一起給。
+
+  function renderAuditList() {
+    const s = state.audit;
+    if (s.loading) return spinner();
+    // 載入失敗時連說明都不畫：保留天數是後端給的，沒拿到就不要用肯定語氣講
+    // 一個數字（同異常紀錄那一行的理由）。
+    if (s.failed) return el('div', { class: 'empty' }, '讀取失敗，請稍後再試');
+
+    const hint = el('div', { class: 'section' }, el('div', { class: 'field__hint' },
+      `店家人員做過的管理操作，以及沒有權限卻嘗試的（標「被拒」）。`
+      + `紀錄保留 ${s.retention} 天後自動刪除；這一頁只能看，不能刪改。`));
+    if (!s.items.length) {
+      return el('div', {}, [hint, el('div', { class: 'empty' }, '目前沒有操作紀錄')]);
+    }
+    return el('div', {}, [
+      hint,
+      el('div', { class: 'section' }, el('div', { class: 'list' }, s.items.map(auditRow))),
+      renderAuditPager(),
+    ].filter(Boolean));
+  }
+
+  function auditRow(a) {
+    const denied = a.result === 'denied';
+    return el('div', { class: 'card list-item' }, [
+      el('div', { class: 'list-item__main' }, [
+        el('div', { class: 'list-item__title' }, `${a.actor_name || a.actor_email}／${a.action_label}`),
+        el('div', { class: 'list-item__meta' }, a.actor_email),
+        el('div', { class: 'list-item__meta' }, `對象：${a.target_label ?? '—'}`),
+        // 被拒的嘗試在後端會併成一列（同一個人、同一個動作，5 分鐘內），
+        // 這時起訖都給，理由同異常紀錄那一行。
+        el('div', { class: 'list-item__meta' },
+          a.hits > 1 ? `${fmtStamp(a.first_at)} → ${fmtStamp(a.last_at)}` : fmtStamp(a.last_at)),
+      ]),
+      el('div', { class: 'list-item__side' }, [
+        el('div', { class: `status-chip${denied ? ' status-chip--warn' : ''}` },
+          denied ? (a.hits > 1 ? `被拒 ${a.hits} 次` : '被拒') : '成功'),
+      ]),
+    ]);
+  }
+
+  function renderAuditPager() {
+    const s = state.audit;
+    const atFirst = s.start <= 1;
+    if (atFirst && !s.has_more) return null;
+    return el('div', { class: 'section' }, el('div', { class: 'pager' }, [
+      el('button', {
+        class: 'btn btn--ghost btn--small',
+        disabled: atFirst,
+        onClick: () => { s.start = Math.max(1, s.start - 50); loadAudit(); },
+      }, '← 上一頁'),
+      el('div', { class: 'pager__label' }, `${s.start} – ${s.start + s.items.length - 1}`),
+      el('button', {
+        class: 'btn btn--ghost btn--small',
+        disabled: !s.has_more,
+        onClick: () => { s.start += 50; loadAudit(); },
+      }, '下一頁 →'),
+    ]));
+  }
+
   /**
    * 手動跑一次場次整理。
    *
@@ -1302,22 +1391,25 @@ export function createAdminView({ tab, sub } = {}) {
     const tidyBtn = el('button', { class: 'btn btn--ghost btn--small' }, '場次整理');
     tidyBtn.addEventListener('click', () => tidyBookings(tidyBtn));
 
+    // 頁籤自己一層捲動，按鈕在外面不跟著捲（見 style.css 的 .tabs__scroll）。
+    const strip = el('div', { class: 'tabs__scroll' }, SECTIONS.map((s) =>
+      el('button', {
+        class: `tab${s.key === state.section ? ' tab--active' : ''}`,
+        // 點頁籤＝離開編輯畫面。點的是**目前這一個**頁籤時只關掉編輯
+        // 畫面、不重抓清單——那是「我要回到列表」的意思，不是「重載」。
+        onClick: async () => {
+          if (!await leaveEditors()) return;
+          if (s.key === state.section) render(); else loadSection(s.key);
+        },
+      }, s.label),
+    ));
     root.append(
       el('div', { class: 'tabs tabs--with-action' }, [
-        ...SECTIONS.map((s) =>
-          el('button', {
-            class: `tab${s.key === state.section ? ' tab--active' : ''}`,
-            // 點頁籤＝離開編輯畫面。點的是**目前這一個**頁籤時只關掉編輯
-            // 畫面、不重抓清單——那是「我要回到列表」的意思，不是「重載」。
-            onClick: async () => {
-              if (!await leaveEditors()) return;
-              if (s.key === state.section) render(); else loadSection(s.key);
-            },
-          }, s.label),
-        ),
+        strip,
         el('div', { class: 'tabs__action' }, tidyBtn),
       ]),
     );
+    showActiveTab(strip);
 
     if (state.section === 'mmg') {
       root.append(state.mmg.editing ? renderMmgEditor() : renderMmgList());
@@ -1325,6 +1417,8 @@ export function createAdminView({ tab, sub } = {}) {
       root.append(state.users.editing ? renderUserEditor() : renderUsersList());
     } else if (state.section === 'abuse') {
       root.append(renderAbuseList());
+    } else if (state.section === 'audit') {
+      root.append(renderAuditList());
     } else {
       root.append(...(state.bookings.editing
         ? [renderBookingTabs(), renderBookingEditor()].filter(Boolean)
@@ -1346,11 +1440,39 @@ export function createAdminView({ tab, sub } = {}) {
   return root;
 }
 
+/**
+ * 頁籤放不下時（手機寬度、或頁籤變多），把目前這一節捲到看得到的地方。
+ *
+ * ★ 每次重畫都要做：render() 會把整排頁籤重建，捲動位置回到最左邊——點了
+ *   右邊那個被捲出去的頁籤之後，它馬上又被捲回看不到的地方。
+ * ★ 只動這一排的水平捲動，不用 scrollIntoView：那個在使用者往下捲清單時
+ *   也會把整頁拉回頁籤列。
+ * ★ 第一次畫的時候 root 還沒放進頁面，量到的都是 0，什麼都不做；等資料
+ *   回來重畫時才會真的調整。
+ */
+function showActiveTab(strip) {
+  const active = strip.querySelector('.tab--active');
+  if (!active) return;
+  const a = active.getBoundingClientRect();
+  const s = strip.getBoundingClientRect();
+  if (a.right > s.right) strip.scrollLeft += a.right - s.right;
+  else if (a.left < s.left) strip.scrollLeft -= s.left - a.left;
+}
+
 /** ISO 時間 → 本地的「月/日 時:分」。年份省掉，這一頁看的都是近期的事。 */
 function fmtTime(iso) {
   const d = new Date(iso);
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * 同 fmtTime，但不是今年的就把年份補上。操作紀錄留半年，會跨年——
+ * 只寫「12/30」的話，分不出是去年底還是今年底。
+ */
+function fmtStamp(iso) {
+  const year = new Date(iso).getFullYear();
+  return year === new Date().getFullYear() ? fmtTime(iso) : `${year}/${fmtTime(iso)}`;
 }
 
 /**
