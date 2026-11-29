@@ -10,6 +10,7 @@
 .assetsignore
 .DS_Store
 .wrangler
+.nvmrc
 README.md
 wrangler.jsonc
 tests
