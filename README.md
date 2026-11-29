@@ -88,6 +88,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 | `_redirects` | `/mmg/*` 導到 `index.html` |
 | `.assetsignore` | 部署時不上傳成網址的檔案 |
 | `wrangler.jsonc` | Cloudflare 的部署設定（純靜態，刻意沒有 `main` 欄位） |
+| `.nvmrc` | Node 版本：本機跑測試與 Cloudflare 建置都照它 |
 | `js/site-config.js` | 讀 `index.html` 的設定 |
 | `js/main.js` | 進入點：啟動、頂端列、畫面切換 |
 | `js/route.js` | 網址路由（`?view=&tab=&sub=`）與網址名稱對照表 |
@@ -113,7 +114,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 
 - **自訂網域要自備網域。** Cloudflare 端不收費也不限數量，網域本身要向註冊商購買。
 - **用 `wrangler dev` 預覽時會套 `_headers` 的 CSP，**頁面打本機後端（`localhost:5001`）會被擋，因為它不在 `connect-src` 裡。本機開發用 `python3 -m http.server`，不套這些標頭。
-- **測試需要會從語法判斷 ES module 的 Node 版本。** 這個 repo 沒有 `package.json`，Node 是從語法判斷 `js/` 底下的檔案是 ES module；沒有這個判斷的舊版 Node 在載入那一步就會失敗。
+- **沒有 `package.json`，測試要用 `.nvmrc` 的 Node 版本跑。** Node 是從語法判斷 `js/` 底下的檔案是 ES module；沒有這個判斷的舊版 Node 在載入那一步就會失敗。
 
 ---
 
@@ -126,7 +127,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 ### 1. 需要的工具
 
 - **Python 3**：只用它內建的靜態檔伺服器，不用裝任何套件
-- **Node**：只有跑測試需要，要會從語法判斷 ES module 的版本（例如 Node 24）
+- **Node**：只有跑測試需要，版本照 repo 裡的 `.nvmrc`。用 nvm 的話，在這個資料夾執行 `nvm install`，會裝好並切到那個版本
 
 ### 2. 起站
 
@@ -166,6 +167,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 
 - `wrangler.jsonc` 的 `name` 就是 Worker 名稱，也是網址的第一段（`<name>.<帳號子網域>.workers.dev`），要跟 Cloudflare 上的 Project name 一樣。改名會部署出一個新的 Worker，舊的不會自動消失，要到 **Workers & Pages** 手動刪；改名之後後端的 `ALLOWED_ORIGINS` 與 Google OAuth 的授權來源都要跟著改。
 - 新增的檔案如果不是網站要用的，加進 `.assetsignore`。
+- `.nvmrc` 也決定 Cloudflare 建置時用的 Node 版本；沒有這個檔案的話，用 Cloudflare 的預設版本。
 - 換了後端主機的話，把它加進 `_headers` 的 `connect-src` 與 `img-src`。
 - push 那家店的分支，Cloudflare 會自動重新部署。
 
@@ -286,6 +288,7 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 | `_redirects` | Sends `/mmg/*` to `index.html` |
 | `.assetsignore` | Files not uploaded as URLs on deploy |
 | `wrangler.jsonc` | Cloudflare deployment config (static only; deliberately no `main` field) |
+| `.nvmrc` | Node version, used both for local tests and by Cloudflare's build |
 | `js/site-config.js` | Reads the settings in `index.html` |
 | `js/main.js` | Entry point: startup, top bar, screen switching |
 | `js/route.js` | URL routing (`?view=&tab=&sub=`) and the table of URL names |
@@ -311,7 +314,7 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 
 - **A custom domain requires owning a domain.** Cloudflare charges nothing and sets no limit on the number; the domain itself is bought from a registrar.
 - **Previewing with `wrangler dev` applies the CSP in `_headers`,** so requests to a local backend (`localhost:5001`) are blocked, since it is not in `connect-src`. For local development use `python3 -m http.server`, which sends none of these headers.
-- **The tests need a Node version that detects ES modules from syntax.** This repo has no `package.json`, so Node decides from the syntax that the files under `js/` are ES modules; older Node versions without that detection fail while loading them.
+- **There is no `package.json`, so run the tests on the Node version in `.nvmrc`.** Node decides from the syntax that the files under `js/` are ES modules; older Node versions without that detection fail while loading them.
 
 ---
 
@@ -324,7 +327,7 @@ The frontend and the backend and Google OAuth each need the others' URLs, so the
 ### 1. Tools you need
 
 - **Python 3**: only for its built-in static file server; no packages needed
-- **Node**: only for the tests; a version that detects ES modules from syntax (e.g. Node 24)
+- **Node**: only for the tests; use the version in the repo's `.nvmrc`. With nvm, run `nvm install` in this folder to install that version and switch to it
 
 ### 2. Serve the site
 
@@ -364,6 +367,7 @@ How to create the Worker (every field) is in Part E of the meta repo's README. W
 
 - `name` in `wrangler.jsonc` is the Worker's name and the first part of its URL (`<name>.<account subdomain>.workers.dev`), and must match the Project name on Cloudflare. Renaming deploys a new Worker; the old one does not disappear on its own and must be deleted by hand under **Workers & Pages**. After a rename, the backend's `ALLOWED_ORIGINS` and Google OAuth's authorized origins must change too.
 - Add any new file the website does not use to `.assetsignore`.
+- `.nvmrc` also sets the Node version Cloudflare's build uses; without it, Cloudflare's default version applies.
 - When the backend host changes, add the new host to `connect-src` and `img-src` in `_headers`.
 - Pushing the venue's branch makes Cloudflare redeploy automatically.
 
