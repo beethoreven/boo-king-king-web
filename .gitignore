@@ -5,3 +5,8 @@ build/
 .DS_Store
 # wrangler dev（本機預覽 Cloudflare 的行為）留下的快取與狀態。
 .wrangler/
+
+# Claude Code 的本機檔案，不進版控。
+CLAUDE.md
+CLAUDE.local.md
+.claude/
