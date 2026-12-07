@@ -65,8 +65,9 @@ export function devParam(name) {
 const VARIANT = window.__BOO_KING_KING_VARIANT__ ?? '';
 const PREFIX = VARIANT ? `/v/${VARIANT}` : '';
 
-// ★ 本機那一段也要帶前綴。後端目前為了讓 cron-job.org 有時間改設定，暫時
-//   還接受不帶前綴的舊路徑；那個放行一收掉，沒帶前綴的本機開發就會全部 404。
+// ★ 本機那一段也要帶前綴：後端只有 /api/health 不用前綴，其他路徑沒帶前綴
+//   一律回 404（缺少店家識別前綴）。?apiBase= 不會自動接前綴，值要自己帶上
+//   /v/<店家識別>。
 const API_BASE =
   devParam('apiBase') ??
   (IS_LOCAL ? `http://localhost:5001${PREFIX}` : null) ??
