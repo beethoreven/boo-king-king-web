@@ -137,7 +137,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 python3 -m http.server 5173
 ```
 
-然後開 <http://localhost:5173/>。★ port 要用 5173：它登記在 Google OAuth 的授權來源裡，換 port 登入會失敗。
+然後開 `http://localhost:5173/?googleClientId=<本機測試用戶端的 Client ID>`。本機登入用的是另一個 Google 用戶端，不是正式店家的（建法見 meta repo README 的 Part C「本機測試用的用戶端」）；`?googleClientId=` 只在 localhost 有效，`index.html` 不用改。★ port 要用 5173：它是那個用戶端唯一的授權來源，換 port 登入會失敗。
 
 ### 3. 接後端
 
@@ -337,7 +337,7 @@ From this repo's root:
 python3 -m http.server 5173
 ```
 
-Then open <http://localhost:5173/>. ★ Use port 5173: it is registered among Google OAuth's authorized origins, and on any other port sign-in fails.
+Then open `http://localhost:5173/?googleClientId=<the local test client's Client ID>`. Local sign-in goes through a separate Google client, not any live venue's (see "The local test client" in Part C of the meta repo README); `?googleClientId=` works only on localhost, so `index.html` stays unchanged. ★ Use port 5173: it is that client's only authorized origin, and on any other port sign-in fails.
 
 ### 3. Connect to the backend
 
