@@ -392,8 +392,9 @@ function renderLogin(message) {
   );
   renderGoogleButton(buttonHolder, (user, err) => {
     if (err) {
-      // 現在只剩已刪除的帳號會在這裡被擋下（後端不發 session 給他）。
-      // 停權的人拿得到憑證，會走下面 getBlockedStatus() 那條。
+      // 後端不發 session 的幾種情況會走到這裡：已刪除的帳號、這次登入的 Google 帳號
+      // 不是這個帳號綁定的那一個、登入那一刻帳號剛好被管理員修改。只有已刪除要換畫面，
+      // 其餘照後端的訊息原地顯示。停權的人拿得到憑證，會走下面 getBlockedStatus() 那條。
       if (err.payload?.code === 'deleted') {
         renderLogin();
         toast('已刪除的帳號', { error: true });
