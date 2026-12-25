@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { el, clear, select, field, toast, confirmDialog, alertDialog, spinner, scriptName, asyncLink,
          dualPrice, dayTypeOf, depositDue, DAY_TYPE_LABEL } from './ui.js';
 import { adminMaySave } from './conflicts.js';
-import { confirmUserBlock, confirmMmgDelist, confirmRevive, confirmReconfirm } from './impact.js';
+import { cancelPlayerBookings, confirmUserBlock, confirmMmgDelist, confirmRevive, confirmReconfirm } from './impact.js';
 import { showGms } from './gms-dialog.js';
 import { setRouteTab, setRouteSub, slugs, assertSlugs, slugGap, slugGapNode,
          STATUS_SLUG, newInstance } from './route.js';
@@ -1035,6 +1035,10 @@ export function createAdminView({ tab, sub } = {}) {
         field({ label: 'LINE ID', control: el('input', { type: 'text', value: u.line_id ?? '', onInput: setField('line_id') }) }),
         field({ label: '電話', control: el('input', { type: 'text', value: u.phone ?? '', onInput: setField('phone') }) }),
       ]),
+      u.id ? el('button', {
+        class: 'btn btn--danger btn--small', type: 'button',
+        onClick: () => cancelPlayerBookings(u.id, original?.name || original?.email),
+      }, '取消他預訂的所有場次') : null,
       el('div', { class: 'row', style: 'margin-top:8px' }, [
         el('button', { class: 'btn btn--ghost btn--small',
           onClick: async () => { if (await leaveEditors()) render(); } }, '取消'),
@@ -1614,6 +1618,8 @@ async function submitBooking(path, body, { create = false } = {}) {
   try {
     const r = create ? await api.post(path, body) : await api.put(path, body);
     toast(create ? '已新增' : (r.changed ? '已儲存' : '無任何修改'));
+    // 存好了，但有一件事要讓管理員知道（例如訂金收足了，卻因為撞期沒有自動成立）。
+    if (r.notices?.length) await alertDialog({ title: '已經存好了，請留意', body: r.notices.join('\n\n') });
     return true;
   } catch (err) {
     await alertDialog({ title: create ? '新增失敗' : '儲存失敗', body: err.message });
@@ -1722,7 +1728,9 @@ export function bookingEditorNode(ctx) {
       // 同樣不在打字途中重繪。下面的 warn（訂金與應收金額的關係）
       // 依附這個值，改成離開欄位時才更新。
       onInput: (e) => { item.deposit = Number(e.target.value || 0); },
-      onChange: () => render(),
+      // ★ 只重畫這一格，不要 render()：打完金額直接按「儲存」時，離開欄位的這一刻
+      //   如果整張表單重建，按鈕會在按下與放開之間被換掉，那一下就沒有作用。
+      onChange: () => refreshDeposit(),
     }),
     warn: depositWarning(item.deposit, due()),
     hint: dueHint(item.day_type, due()),

@@ -4,7 +4,10 @@
  * 公開頁面，不用登入。Cloudflare 的 _redirects 把 /mmg/* 導到 index.html，
  * main.js 看到這個網址就交給這裡畫，不走登入流程。
  *
- * 內容（後端 db/intro.py 決定回什麼，這裡只照著畫，沒有值就不畫）：
+ * 內容與圖片都在這個站自己身上（店家存檔時後端推過來，見 worker/index.js），所以存檔
+ * 之後訪客最多一分鐘才會看到新的。
+ *
+ * 內容（後端 db/intro.py 決定有什麼，這裡只照著畫，沒有值就不畫）：
  *   店家編輯的   封面圖、類型標籤、劇本簡介、角色（名稱＋介紹＋圖片）、老闆的話
  *   自動帶入的   時長、人數、售價、訂金、額外註記
  *
@@ -20,7 +23,7 @@
  *   當成 HTML 解讀的話，打一段 <script> 就能在每個看簡介的人的瀏覽器裡跑。
  */
 
-import { api, apiUrl, ApiError, setUnauthorizedHandler } from './api.js';
+import { api, apiUrl, ApiError, countIntroView, publicIntro, setUnauthorizedHandler } from './api.js';
 import { refreshStatus, hasRole } from './auth.js';
 import { el, clear, toast, dualPrice } from './ui.js';
 
@@ -38,6 +41,29 @@ const TAG_MAX_CHARS = 12;
 const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 const COVER_BOX = [1200, 1600];
 const CHARACTER_BOX = [800, 1200];
+
+// ── 後端還沒更新的店家 ─────────────────────────────────────────────
+//
+// 舊版的後端不會推簡介過來，內容與圖片要跟它要。這個站上沒有那一齣時改問後端：新版的
+// 後端沒有這支 API，會回 404，畫面一樣是「找不到這個劇本」。
+//
+// ★ 拿掉的時機：正式店家共用的後端（boo-king-king-api）換成會推送的版本之後。到時候
+//   loadPublic 只留第一個 return 那條路，imageUrl、adminImage 整支拿掉（圖片路徑直接用），
+//   _headers 的 img-src 也不用再列後端主機。
+
+async function loadPublic(mmgId) {
+  try {
+    const data = await publicIntro(mmgId);
+    countIntroView(mmgId);
+    return data;
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    return api.get(`/api/public/mmg/${mmgId}`);
+  }
+}
+
+const imageUrl = (path) => (path?.startsWith('/api/') ? apiUrl(path) : path ?? null);
+const adminImage = (path) => path.replace('/api/public/', '/api/admin/');
 
 export async function startIntroPage(app, rawId) {
   // ★ 這一頁不需要登入。登入憑證過期（401）時，主站的做法是跳回登入畫面，
@@ -64,7 +90,7 @@ export async function startIntroPage(app, rawId) {
   try {
     const data = editing
       ? await api.get(`/api/admin/mmg/${mmgId}/intro`)
-      : await api.get(`/api/public/mmg/${mmgId}`);
+      : await loadPublic(mmgId);
     if (editing) renderEditor(app, data);
     else renderPage(app, data, { isAdmin });
   } catch (err) {
@@ -160,7 +186,7 @@ function textBlock(label, text) {
  * 角色：一個角色一排。左邊名稱、下面介紹；有圖片的話圖片在右邊，點了放大。
  * 沒有圖片的角色，文字佔滿整排。
  *
- * srcOf(角色) 回傳圖片網址或 null——公開頁面用後端的網址，編輯預覽用本機的
+ * srcOf(角色) 回傳圖片網址或 null——公開頁面用這個站上的圖，編輯預覽用本機的
  * blob（還沒存的圖、管理員才拿得到的圖）。
  */
 function charactersBlock(list, srcOf) {
@@ -221,8 +247,8 @@ function renderPage(app, d, { isAdmin }) {
     : [];
   app.append(topbar(actions), introBody(
     d,
-    d.cover_path ? apiUrl(d.cover_path) : null,
-    (c) => (c.image_path ? apiUrl(c.image_path) : null),
+    imageUrl(d.cover_path),
+    (c) => imageUrl(c.image_path),
   ));
   document.title = d.name ? `${d.name} — ${SITE_NAME}` : SITE_NAME;
 }
@@ -275,7 +301,7 @@ function renderEditor(app, initial) {
     const hit = adminImages.get(c.imagePath);
     if (hit === undefined) {
       adminImages.set(c.imagePath, 'loading');
-      api.blob(c.imagePath.replace('/api/public/', '/api/admin/'))
+      api.blob(adminImage(c.imagePath))
         .then((blob) => { adminImages.set(c.imagePath, URL.createObjectURL(blob)); })
         .catch(() => { adminImages.delete(c.imagePath); toast(`「${c.name}」的圖片讀取失敗`, { error: true }); })
         .finally(() => { renderCharacters(); refreshPreview(); });
@@ -309,6 +335,15 @@ function renderEditor(app, initial) {
   const removeBtn = el('button', { class: 'btn btn--primary btn--small', type: 'button', onClick: removeCover }, '移除圖片');
 
   let form = null;             // 編輯區（下面 app.append 時才建出來）
+
+  /** 存好了。公開頁面這次沒更新到的話一起說——修改沒有丟，後端之後會自己再試。 */
+  function saidSaved(message) {
+    if (data.published === false) {
+      toast(`${message}，但公開頁面還沒更新，系統稍後會自動再試`, { error: true, duration: 6000 });
+    } else {
+      toast(message);
+    }
+  }
 
   function refreshSave() {
     saveBtn.disabled = saving || busy.size > 0 || snapshot() === saved;
@@ -371,7 +406,7 @@ function renderEditor(app, initial) {
       c.imagePath = data.characters.find((x) => x.id === c.id)?.image_path ?? null;
       // 剛傳上去的就是這張，不用再跟後端要一次。
       if (c.imagePath) adminImages.set(c.imagePath, URL.createObjectURL(file));
-      toast('圖片已儲存');
+      saidSaved('圖片已儲存');
     } catch (err) {
       toast(err.message || '上傳失敗', { error: true });
     } finally {
@@ -388,7 +423,7 @@ function renderEditor(app, initial) {
     try {
       data = await api.del(`/api/admin/mmg/${data.id}/characters/${c.id}/image`);
       c.imagePath = null;
-      toast('圖片已移除');
+      saidSaved('圖片已移除');
     } catch (err) {
       toast(err.message || '移除失敗', { error: true });
     } finally {
@@ -500,7 +535,7 @@ function renderEditor(app, initial) {
     if (data.cover_path) {
       // 管理員那一支不管上不上架都給，但要帶登入憑證，所以用 fetch 拿成 Blob。
       try {
-        const blob = await api.blob(data.cover_path.replace('/api/public/', '/api/admin/'));
+        const blob = await api.blob(adminImage(data.cover_path));
         src = URL.createObjectURL(blob);
       } catch {
         if (mine === coverGen) toast('封面圖讀取失敗', { error: true });
@@ -522,7 +557,7 @@ function renderEditor(app, initial) {
     renderCover();
     try {
       data = await run();
-      toast(done);
+      saidSaved(done);
     } catch (err) {
       toast(err.message || '失敗了，請再試一次', { error: true });
     } finally {
@@ -569,7 +604,7 @@ function renderEditor(app, initial) {
       });
       draft.characters = fromServer(data.characters);
       saved = snapshot();
-      toast('已儲存');
+      saidSaved('已儲存');
     } catch (err) {
       toast(err.message || '儲存失敗', { error: true });
     } finally {
@@ -593,7 +628,7 @@ function renderEditor(app, initial) {
     form = el('div', { class: 'section' }, [
       el('div', { class: 'section__label' }, `編輯簡介頁：${data.name}`),
       data.public
-        ? el('div', { class: 'field__hint' }, `公開網址：${window.location.origin}/mmg/${data.id}`)
+        ? el('div', { class: 'field__hint' }, `公開網址：${window.location.origin}/mmg/${data.id}（存檔後最多一分鐘更新）`)
         : el('div', { class: 'field__warn' }, '這齣目前是下架狀態，公開網址會顯示「找不到這個劇本」。改回「上架」或「尚未上架」就會公開。'),
 
       el('div', { class: 'field' }, [
