@@ -1,4 +1,4 @@
-// index.html、_headers、.assetsignore 三份要對得上（理由見 _headers 開頭）。
+// index.html、_headers、.assetsignore、wrangler.jsonc 要對得上（理由見 _headers 開頭）。
 //
 //     node --test          （在 repo 根目錄；不必安裝任何套件）
 //
@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -31,6 +31,11 @@ function siteConfig() {
   const match = html.match(/<script type="application\/json" id="site-config">([\s\S]*?)<\/script>/);
   assert.ok(match, 'index.html 裡找不到 id="site-config" 的 JSON 設定');
   return JSON.parse(match[1]);
+}
+
+/** wrangler.jsonc 帶註解，拿掉整行的 // 再讀。 */
+function deployment() {
+  return JSON.parse(read('wrangler.jsonc').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n'));
 }
 
 function allowedBy(sources, url) {
@@ -62,6 +67,18 @@ test('這家店的後端主機在 connect-src 與 img-src 裡', () => {
   assert.ok(csp['img-src'].includes(host), `img-src 沒有 ${host}：簡介頁的圖載不出來`);
 });
 
+test('Worker 問的後端跟頁面用的是同一個、同一家店', () => {
+  const page = siteConfig();
+  assert.equal(deployment().vars.API_BASE, `${page.__BOO_KING_KING_API_HOST__}/v/${page.__BOO_KING_KING_VARIANT__}`);
+});
+
+test('Worker 的檔案與它要用的東西都設定好了', () => {
+  const config = deployment();
+  assert.ok(existsSync(path.join(ROOT, config.main)));
+  assert.equal(config.assets.binding, 'ASSETS');
+  assert.deepEqual(config.kv_namespaces, [{ binding: 'PUBLISHED' }]);
+});
+
 test('程式只能從自己與 Google 登入元件來，而且不准行內程式', () => {
   const csp = policy();
   assert.ok(!csp['script-src'].includes("'unsafe-inline'"));
@@ -85,7 +102,7 @@ test('外部樣式表在 style-src 裡、字型在 font-src 裡', () => {
 
 test('.assetsignore 擋掉不該變成公開網址的檔案', () => {
   const ignored = read('.assetsignore').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  for (const name of ['.git', 'README.md', 'wrangler.jsonc', 'tests']) {
+  for (const name of ['.git', 'README.md', 'wrangler.jsonc', 'tests', 'worker']) {
     assert.ok(ignored.includes(name), `.assetsignore 少了 ${name}`);
   }
 });

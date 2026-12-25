@@ -134,6 +134,26 @@ export class ApiError extends Error {
   }
 }
 
+// ── 後端說「現在比較多人，請稍候再試」時，自己等一下再送 ─────────────
+//
+// 後端對每家店同時處理的請求數有上限，超過就馬上回 503，不讓它們排隊（後端 app.py 的
+// _MAX_IN_FLIGHT）。開賣那一刻大家一起按，幾個請求被退回是正常的，過一兩秒就輪得到。
+//
+//   busy     還沒開始做任何事就退回來的，什麼方法都可以重送
+//   db_busy  可能已經做了一半，只有讀取可以重送
+const BUSY_RETRIES = 6;
+const BUSY_BASE_MS = 400;
+const BUSY_MAX_MS = 4000;
+
+async function shouldRetry(res, method, attempt) {
+  if (res.status !== 503 || attempt >= BUSY_RETRIES) return false;
+  const { code } = await res.clone().json().catch(() => ({}));
+  return code === 'busy' || (code === 'db_busy' && method === 'GET');
+}
+
+/** 每次多等一倍（最多 4 秒，全部加起來十幾秒），再加一點隨機，免得大家又同時送出去。 */
+const busyDelay = (attempt) => Math.min(BUSY_BASE_MS * 2 ** attempt, BUSY_MAX_MS) * (0.75 + Math.random() / 2);
+
 async function request(method, path, { body, query, file, asBlob } = {}) {
   const url = new URL(API_BASE + path, window.location.origin);
   if (query) {
@@ -153,11 +173,16 @@ async function request(method, path, { body, query, file, asBlob } = {}) {
   if (file !== undefined) headers['Content-Type'] = file.type || 'application/octet-stream';
 
   const startedAt = DEBUG_API ? performance.now() : 0;
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: file !== undefined ? file : (body !== undefined ? JSON.stringify(body) : undefined),
-  });
+  let res;
+  for (let attempt = 0; ; attempt += 1) {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: file !== undefined ? file : (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+    if (!await shouldRetry(res, method, attempt)) break;
+    await new Promise((done) => setTimeout(done, busyDelay(attempt)));
+  }
 
   if (DEBUG_API) {
     // 統計用 path 不含查詢字串——同一支 API 換不同日期查詢，關心的是
@@ -213,7 +238,31 @@ export const api = {
   blob: (path) => request('GET', path, { asBlob: true }),
 };
 
-/** 後端的完整網址（含店家前綴）。公開的圖片用 <img src> 直接載，要完整網址。 */
+/** 後端的完整網址（含店家前綴）。 */
 export function apiUrl(path) {
   return new URL(API_BASE + path, window.location.origin).href;
+}
+
+/**
+ * 公開的劇本簡介。店家存檔時後端就推一份到這個站上（見 worker/index.js），所以訪客看
+ * 簡介頁不會打到後端，後端休眠時也看得到。不帶登入憑證。
+ */
+export async function publicIntro(mmgId) {
+  const res = await fetch(`/intro/${mmgId}.json`);
+  if (!res.ok) throw new ApiError(res.status, `讀取失敗（${res.status}）`, null);
+  return res.json();
+}
+
+/**
+ * 告訴後端這一齣被看了一次（出事時追查用的紀錄，後端 intro_public.py）。
+ *
+ * 用 sendBeacon：不等回應、不會因為離開頁面而中斷，也不需要預檢。送不出去就算了，不影響
+ * 看簡介的人。
+ */
+export function countIntroView(mmgId) {
+  try {
+    navigator.sendBeacon?.(apiUrl(`/api/public/mmg/${mmgId}/view`));
+  } catch {
+    // 見上面
+  }
 }

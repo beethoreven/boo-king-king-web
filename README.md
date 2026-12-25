@@ -2,7 +2,7 @@
 
 ## boo-king-king-web — 前端
 
-劇本殺預約系統的前端：純靜態站，原生 ES modules，沒有框架、沒有 build step。這份文件分成兩個獨立的部分，請依需求閱讀:
+劇本殺預約系統的前端：靜態站加上一支很小的 Cloudflare Worker，原生 ES modules，沒有框架、沒有 build step。這份文件分成兩個獨立的部分，請依需求閱讀:
 
 - **[專案報告](#專案報告)**：前端的結構、每家店一條分支的理由、安全上的硬規則與已知限制
 - **[架設 SOP](#架設-sop)**：本機跑起來、測試、部署到 Cloudflare Workers 的步驟
@@ -40,7 +40,7 @@ boo-king-king/                 ← meta repo（不部署）
 
 `main` 是 demo；每家店各一條分支，從功能組態相同的分支分出來。前端的差異是「這個畫面不該存在」，例如某家店不用主持人介面，就把它整個刪掉。刪掉表達得了這件事，開關表達不了：開關關著，畫面的程式碼仍然在每個訪客的瀏覽器裡。後端則只有一條 `main`，店與店的差異放在各店資料庫的設定表。
 
-每條分支各自不同的檔案：`index.html` 的設定、`wrangler.jsonc` 的 `name`、品牌（`style.css` 的 `:root` 配色、`brand-mark.png`、`favicon.png`），以及刪掉的畫面。通用的修改做在 `main`，再合進每一條店家分支；遇到這幾個檔案的衝突時保留分支自己的值。`style.css` 的 `:root` 是一組設計 token，換配色是覆寫變數，不是改程式。
+每條分支各自不同的檔案：`index.html` 的設定、`wrangler.jsonc` 的 `name` 與 `vars.API_BASE`、品牌（`style.css` 的 `:root` 配色、`brand-mark.png`、`favicon.png`），以及刪掉的畫面。通用的修改做在 `main`，再合進每一條店家分支；遇到這幾個檔案的衝突時保留分支自己的值。`style.css` 的 `:root` 是一組設計 token，換配色是覆寫變數，不是改程式。
 
 ### 沒有 build step，一個檔案一件事
 
@@ -63,9 +63,17 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 - `connect-src` 只列自家的兩個後端（正式店家共用的與 demo 的）和 Google 登入元件需要的位址。就算哪天頁面被塞進一段惡意程式，它也沒辦法把登入憑證送到別的主機。
 - `script-src` 沒有 `'unsafe-inline'`，頁面裡不能有直接寫在 HTML 裡的程式。每家店的設定因此寫成 `index.html` 裡的 JSON，而不是一段 script。
 - `style-src` 刻意保留 `'unsafe-inline'`：不少元素是在程式裡直接設 style 屬性的，拿掉的話版面會跑掉；樣式被注入的風險遠小於程式。
-- `img-src` 列了後端（簡介頁的圖從後端直接載）與 `blob:`（管理員上傳前在瀏覽器裡預覽的圖）。
+- `img-src` 列了 `blob:`（管理員上傳前在瀏覽器裡預覽的圖）與後端（還沒更新的後端，簡介頁的圖仍要跟它拿，見 `js/intro.js` 開頭）。
 
 `privacy.html`、`terms.html` 另外有自己的 meta CSP。`tests/site-config.test.mjs` 檢查 `index.html` 寫的後端主機有沒有列在 `_headers` 裡，`tests/doc-pages.test.mjs` 檢查兩份文件頁的 CSP。
+
+### 簡介頁的內容放在這個站上
+
+劇本簡介頁是公開的，網址會拿去打廣告。店家存檔時，後端把內容與圖片推一份到這個站（`worker/index.js`，存在 Workers KV），訪客看的都是這一份，不會打到後端，後端休眠時也看得到。後端那一側的做法在它的 README「公開的劇本簡介頁」。
+
+- 只有對不到靜態檔的網址才會叫到 Worker。靜態檔不計次數；Worker 在免費方案每天有 10 萬次的上限，整個 Cloudflare 帳號共用。用完的話簡介的內容與圖片暫時看不到，登入與預約照常。
+- Worker 不認得推上來的東西是不是真的，會把票券拿回去問 `wrangler.jsonc` 裡寫的那個後端，它說是才收。所以 `vars.API_BASE` 要跟 `index.html` 的後端網址、店家識別是同一個，測試會比對。
+- 放內容的 KV 不用自己建：第一次部署時 Cloudflare 會照 `kv_namespaces` 建一個，之後沿用。
 
 ### 根目錄就是網站
 
@@ -87,7 +95,8 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 | `_headers` | 回應標頭（CSP 等） |
 | `_redirects` | `/mmg/*` 導到 `index.html` |
 | `.assetsignore` | 部署時不上傳成網址的檔案 |
-| `wrangler.jsonc` | Cloudflare 的部署設定（純靜態，刻意沒有 `main` 欄位） |
+| `wrangler.jsonc` | Cloudflare 的部署設定，含這家店的後端網址（`vars.API_BASE`） |
+| `worker/index.js` | 這個站的 Worker：收下後端推來的簡介內容，回給訪客 |
 | `.nvmrc` | Node 版本：本機跑測試與 Cloudflare 建置都照它 |
 | `js/site-config.js` | 讀 `index.html` 的設定 |
 | `js/main.js` | 進入點：啟動、頂端列、畫面切換 |
@@ -96,6 +105,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 | `js/auth.js` | Google 登入與登入狀態 |
 | `js/register.js` | 註冊表單 |
 | `js/profile.js` | 使用者自己的資料（預設唯讀，按「編輯」才解鎖） |
+| `js/contact.js` | 稱呼、LINE ID、電話的格式，註冊與修改資料共用 |
 | `js/ui.js` | 共用元件：`el` / `select` / `field` / `toast` / 對話框 |
 | `js/booking.js` | 玩家的預約畫面 |
 | `js/calendar.js` | 只給選開放日期的日曆 |
@@ -193,6 +203,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 | | `__BOO_KING_KING_VARIANT__` | 店家識別，跟後端的一字不差，對不上會收到 404「找不到這家店」 |
 | | `__GOOGLE_CLIENT_ID__` | 這家店的 Google OAuth 用戶端 ID（不是機密） |
 | `wrangler.jsonc` | `name` | Worker 名稱，決定網址 |
+| `wrangler.jsonc` | `vars.API_BASE` | 後端網址加上 `/v/<店家識別>`，要跟 `index.html` 的那兩個值一致 |
 | `_headers` | `connect-src`、`img-src` | 要包含 `__BOO_KING_KING_API_HOST__` 的主機（所有分支共用一份） |
 | `style.css`、`brand-mark.png`、`favicon.png` | `:root` 的配色 | 品牌 |
 
@@ -202,7 +213,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 
 ## boo-king-king-web — Frontend
 
-The frontend of a booking system for script-murder game venues: a purely static site of native ES modules, with no framework and no build step. This document has two independent parts; read whichever you need:
+The frontend of a booking system for script-murder game venues: a static site plus one very small Cloudflare Worker, native ES modules, no framework and no build step. This document has two independent parts; read whichever you need:
 
 - **[Project Report](#project-report)**: how the frontend is structured, why each venue gets its own branch, the hard security rules and known limitations
 - **[Setup Guide](#setup-guide)**: steps to run it locally, test it and deploy it to Cloudflare Workers
@@ -240,7 +251,7 @@ The URL remembers the current screen and tab — not for pretty URLs, but so the
 
 `main` is the demo; each venue has its own branch, cut from the branch with the same feature configuration. Frontend differences are screens that should not exist — a venue that does not use the game-master screens, for example, has them deleted outright. Deletion expresses that; a toggle does not: with the toggle off, the screen's code still ships to every visitor's browser. The backend, by contrast, has a single `main`, with per-venue differences in a settings table inside each venue's database.
 
-Files that differ per branch: the settings in `index.html`, `name` in `wrangler.jsonc`, the branding (the `:root` colours in `style.css`, `brand-mark.png`, `favicon.png`), and the deleted screens. Shared changes are made on `main` and then merged into every venue branch; when those files conflict, the branch keeps its own values. The `:root` block in `style.css` is a set of design tokens, so re-colouring means overriding variables, not editing code.
+Files that differ per branch: the settings in `index.html`, `name` and `vars.API_BASE` in `wrangler.jsonc`, the branding (the `:root` colours in `style.css`, `brand-mark.png`, `favicon.png`), and the deleted screens. Shared changes are made on `main` and then merged into every venue branch; when those files conflict, the branch keeps its own values. The `:root` block in `style.css` is a set of design tokens, so re-colouring means overriding variables, not editing code.
 
 ### No Build Step, One File per Concern
 
@@ -263,9 +274,17 @@ Google verifies identity once, at sign-in, in exchange for a session token issue
 - `connect-src` lists only our two backends (the one shared by live venues and the demo's) and the addresses Google's sign-in widget needs. Even if a malicious script were ever injected into the page, it could not send the sign-in credential to any other host.
 - `script-src` has no `'unsafe-inline'`, so the page cannot contain scripts written directly in the HTML. That is why each venue's settings are a JSON block in `index.html` rather than a script.
 - `style-src` deliberately keeps `'unsafe-inline'`: many elements get their style attributes set in code, and removing it would break the layout; injected styles are a far smaller risk than injected scripts.
-- `img-src` lists the backends (intro-page images load straight from the backend) and `blob:` (images an admin previews in the browser before uploading).
+- `img-src` lists `blob:` (images an admin previews in the browser before uploading) and the backends (with a backend that has not been updated yet, intro-page images still come from it — see the top of `js/intro.js`).
 
 `privacy.html` and `terms.html` also carry their own meta CSP. `tests/site-config.test.mjs` checks that the backend host written in `index.html` is listed in `_headers`, and `tests/doc-pages.test.mjs` checks the two document pages' CSP.
+
+### Intro-Page Content Lives on This Site
+
+Script intro pages are public and their URLs are used in advertising. When a venue saves, the backend pushes a copy of the content and images to this site (`worker/index.js`, stored in Workers KV), and that copy is all visitors ever read: views never reach the backend, and pages work even while it is asleep. The backend's half is described in its README under "The Public Script Intro Page".
+
+- Only URLs that match no static file invoke the Worker. Static files are not counted; Worker invocations are capped at 100,000 a day on the free plan, shared by the whole Cloudflare account. Past that, only intro content and images go missing for the day — sign-in and booking carry on.
+- The Worker cannot tell whether pushed content is genuine, so it takes the ticket back to the backend named in `wrangler.jsonc` and only accepts the content if the answer is yes. `vars.API_BASE` must therefore match the backend URL and venue id in `index.html`; a test compares them.
+- The KV namespace needs no setup: Cloudflare creates it from `kv_namespaces` on the first deploy and reuses it afterwards.
 
 ### The Repo Root Is the Website
 
@@ -287,7 +306,8 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 | `_headers` | Response headers (CSP and others) |
 | `_redirects` | Sends `/mmg/*` to `index.html` |
 | `.assetsignore` | Files not uploaded as URLs on deploy |
-| `wrangler.jsonc` | Cloudflare deployment config (static only; deliberately no `main` field) |
+| `wrangler.jsonc` | Cloudflare deployment settings, including this venue's backend URL (`vars.API_BASE`) |
+| `worker/index.js` | This site's Worker: takes in intro content pushed by the backend and serves it to visitors |
 | `.nvmrc` | Node version, used both for local tests and by Cloudflare's build |
 | `js/site-config.js` | Reads the settings in `index.html` |
 | `js/main.js` | Entry point: startup, top bar, screen switching |
@@ -296,6 +316,7 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 | `js/auth.js` | Google sign-in and sign-in state |
 | `js/register.js` | Registration form |
 | `js/profile.js` | The user's own details (read-only until "edit" is pressed) |
+| `js/contact.js` | Format rules for name, LINE ID and phone, shared by registration and profile editing |
 | `js/ui.js` | Shared components: `el` / `select` / `field` / `toast` / dialogs |
 | `js/booking.js` | The player's booking screen |
 | `js/calendar.js` | A calendar that only allows open dates |
@@ -393,5 +414,6 @@ The frontend has no environment variables; each venue's differences live in thes
 | | `__BOO_KING_KING_VARIANT__` | Venue id, exactly as on the backend; a mismatch gets 404 "venue not found" |
 | | `__GOOGLE_CLIENT_ID__` | The venue's Google OAuth client ID (not a secret) |
 | `wrangler.jsonc` | `name` | Worker name; decides the URL |
+| `wrangler.jsonc` | `vars.API_BASE` | Backend URL plus `/v/<venue id>`; must agree with those two values in `index.html` |
 | `_headers` | `connect-src`, `img-src` | Must include the host of `__BOO_KING_KING_API_HOST__` (one copy shared by every branch) |
 | `style.css`, `brand-mark.png`, `favicon.png` | the `:root` colours | Branding |

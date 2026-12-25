@@ -482,7 +482,7 @@ export function createBookingView() {
     // （那本來就只是原生控制項做不到逐日反白時的替代品）。
     const open = Object.keys(av.days ?? {}).sort();
     availHint.textContent = open.length
-      ? `最近的開放日期是 ${open[0]}`
+      ? `最近的開放日期是 ${open[0]}${av.last_date ? `，最遠可以訂到 ${av.last_date}` : ''}`
       : (av.configured
           ? '這齣戲在這段期間沒有開放的日期，請洽店家'
           : '這齣戲尚未設定開放時段，目前無法預約');

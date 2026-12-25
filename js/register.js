@@ -10,6 +10,7 @@
  */
 
 import { register } from './auth.js';
+import { FIELDS, validateContact } from './contact.js';
 import { el, field, toast, alertDialog } from './ui.js';
 
 const NOTICE = '請填寫基本聯絡資料，方便店家後續聯繫。\n點選註冊即代表你同意店家的';
@@ -37,16 +38,21 @@ export function createRegisterView(email, onDone) {
   async function submit() {
     // 三個都是必填。缺哪個就講哪個，不要只說「請填完整」——那等於要人
     // 自己一格一格找。
-    const missing = [
-      ['稱呼', draft.name],
-      ['LINE ID', draft.line_id],
-      ['電話', draft.phone],
-    ].filter(([, v]) => !v.trim()).map(([label]) => label);
+    const missing = FIELDS.filter(({ key }) => !draft[key].trim()).map(({ label }) => label);
 
     if (missing.length) {
       await alertDialog({
         title: '尚未填寫完整',
         body: `以下欄位不能空白：\n${missing.join('\n')}`,
+      });
+      return;
+    }
+    const errors = validateContact(draft);
+    if (Object.keys(errors).length) {
+      await alertDialog({
+        title: '格式不正確',
+        body: FIELDS.filter(({ key }) => errors[key])
+          .map(({ key, label }) => `${label}：${errors[key]}`).join('\n'),
       });
       return;
     }
