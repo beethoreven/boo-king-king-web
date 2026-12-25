@@ -74,6 +74,17 @@ test('Worker 問的後端跟頁面用的是同一個、同一家店', () => {
   assert.equal(deployment().vars.API_BASE, `${page.__BOO_KING_KING_API_HOST__}/v/${page.__BOO_KING_KING_VARIANT__}`);
 });
 
+test('只有自己有一個後端的站才保活，而且間隔比休眠短', () => {
+  const { crons } = deployment().triggers;
+  if (siteConfig().__BOO_KING_KING_API_HOST__ === 'https://boo-king-king-api.onrender.com') {
+    assert.ok(crons.every((c) => /^\d/.test(c)), '店家共用的後端不保活，不能每隔幾分鐘打一次');
+    return;
+  }
+  assert.equal(crons.length, 1);
+  const every = Number(crons[0].match(/^\*\/(\d+) /)?.[1]);
+  assert.ok(every > 0 && every < 15, `後端閒置 15 分鐘就休眠，${crons[0]} 來不及`);
+});
+
 test('Worker 的檔案與它要用的東西都設定好了', () => {
   const config = deployment();
   assert.ok(existsSync(path.join(ROOT, config.main)));
