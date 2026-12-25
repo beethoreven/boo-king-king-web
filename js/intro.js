@@ -23,7 +23,7 @@
  *   當成 HTML 解讀的話，打一段 <script> 就能在每個看簡介的人的瀏覽器裡跑。
  */
 
-import { api, apiUrl, ApiError, countIntroView, publicIntro, setUnauthorizedHandler } from './api.js';
+import { api, ApiError, countIntroView, publicIntro, setUnauthorizedHandler } from './api.js';
 import { refreshStatus, hasRole } from './auth.js';
 import { el, clear, toast, dualPrice } from './ui.js';
 
@@ -41,29 +41,6 @@ const TAG_MAX_CHARS = 12;
 const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 const COVER_BOX = [1200, 1600];
 const CHARACTER_BOX = [800, 1200];
-
-// ── 後端還沒更新的店家 ─────────────────────────────────────────────
-//
-// 舊版的後端不會推簡介過來，內容與圖片要跟它要。這個站上沒有那一齣時改問後端：新版的
-// 後端沒有這支 API，會回 404，畫面一樣是「找不到這個劇本」。
-//
-// ★ 拿掉的時機：正式店家共用的後端（boo-king-king-api）換成會推送的版本之後。到時候
-//   loadPublic 只留第一個 return 那條路，imageUrl、adminImage 整支拿掉（圖片路徑直接用），
-//   _headers 的 img-src 也不用再列後端主機。
-
-async function loadPublic(mmgId) {
-  try {
-    const data = await publicIntro(mmgId);
-    countIntroView(mmgId);
-    return data;
-  } catch (err) {
-    if (err.status !== 404) throw err;
-    return api.get(`/api/public/mmg/${mmgId}`);
-  }
-}
-
-const imageUrl = (path) => (path?.startsWith('/api/') ? apiUrl(path) : path ?? null);
-const adminImage = (path) => path.replace('/api/public/', '/api/admin/');
 
 export async function startIntroPage(app, rawId) {
   // ★ 這一頁不需要登入。登入憑證過期（401）時，主站的做法是跳回登入畫面，
@@ -90,9 +67,13 @@ export async function startIntroPage(app, rawId) {
   try {
     const data = editing
       ? await api.get(`/api/admin/mmg/${mmgId}/intro`)
-      : await loadPublic(mmgId);
-    if (editing) renderEditor(app, data);
-    else renderPage(app, data, { isAdmin });
+      : await publicIntro(mmgId);
+    if (editing) {
+      renderEditor(app, data);
+    } else {
+      renderPage(app, data, { isAdmin });
+      countIntroView(mmgId);
+    }
   } catch (err) {
     renderMissing(app, err, { isAdmin, mmgId });
   }
@@ -247,8 +228,8 @@ function renderPage(app, d, { isAdmin }) {
     : [];
   app.append(topbar(actions), introBody(
     d,
-    imageUrl(d.cover_path),
-    (c) => imageUrl(c.image_path),
+    d.cover_path,
+    (c) => c.image_path,
   ));
   document.title = d.name ? `${d.name} — ${SITE_NAME}` : SITE_NAME;
 }
@@ -301,7 +282,7 @@ function renderEditor(app, initial) {
     const hit = adminImages.get(c.imagePath);
     if (hit === undefined) {
       adminImages.set(c.imagePath, 'loading');
-      api.blob(adminImage(c.imagePath))
+      api.blob(c.imagePath)
         .then((blob) => { adminImages.set(c.imagePath, URL.createObjectURL(blob)); })
         .catch(() => { adminImages.delete(c.imagePath); toast(`「${c.name}」的圖片讀取失敗`, { error: true }); })
         .finally(() => { renderCharacters(); refreshPreview(); });
@@ -535,7 +516,7 @@ function renderEditor(app, initial) {
     if (data.cover_path) {
       // 管理員那一支不管上不上架都給，但要帶登入憑證，所以用 fetch 拿成 Blob。
       try {
-        const blob = await api.blob(adminImage(data.cover_path));
+        const blob = await api.blob(data.cover_path);
         src = URL.createObjectURL(blob);
       } catch {
         if (mine === coverGen) toast('封面圖讀取失敗', { error: true });

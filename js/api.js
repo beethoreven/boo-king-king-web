@@ -239,7 +239,7 @@ export const api = {
 };
 
 /** 後端的完整網址（含店家前綴）。 */
-export function apiUrl(path) {
+function apiUrl(path) {
   return new URL(API_BASE + path, window.location.origin).href;
 }
 

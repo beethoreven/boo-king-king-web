@@ -60,11 +60,13 @@ test('設定的四個值都在，而且是字串', () => {
   }
 });
 
-test('這家店的後端主機在 connect-src 與 img-src 裡', () => {
+test('這家店的後端主機在 connect-src 裡', () => {
   const host = new URL(siteConfig().__BOO_KING_KING_API_HOST__).origin;
-  const csp = policy();
-  assert.ok(csp['connect-src'].includes(host), `connect-src 沒有 ${host}：頁面打不了 API`);
-  assert.ok(csp['img-src'].includes(host), `img-src 沒有 ${host}：簡介頁的圖載不出來`);
+  assert.ok(policy()['connect-src'].includes(host), `connect-src 沒有 ${host}：頁面打不了 API`);
+});
+
+test('圖只從這個站自己載，不從後端載', () => {
+  assert.deepEqual(policy()['img-src'], ["'self'", 'blob:']);
 });
 
 test('Worker 問的後端跟頁面用的是同一個、同一家店', () => {
