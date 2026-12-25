@@ -10,30 +10,7 @@
 import { api } from './api.js';
 import { el, clear, field, toast, confirmDialog, alertDialog, spinner } from './ui.js';
 import { refreshStatus } from './auth.js';
-
-// 跟後端 auth_utils/profile.py 的規則一致。兩邊都要有：後端是把關（任何人
-// 都能直接打 API），前端是為了在欄位下方即時顯示紅字，不必等送出。
-// ★ 改任何一條時兩邊都要改，不然會出現「前端說可以、後端說不行」。
-const LINE_ID_RE = /^[A-Za-z0-9._-]+$/;
-const PHONE_RE = /^09\d{8}$/;
-
-const FIELDS = [
-  { key: 'name', label: '稱呼' },
-  { key: 'line_id', label: 'LINE ID' },
-  { key: 'phone', label: '電話' },
-];
-
-/** 回傳 {欄位: 錯誤訊息}。空字串不算格式錯誤——清空是允許的。 */
-function validate(draft) {
-  const errors = {};
-  if (draft.line_id && !LINE_ID_RE.test(draft.line_id)) {
-    errors.line_id = '只能使用英文、數字與 . - _';
-  }
-  if (draft.phone && !PHONE_RE.test(draft.phone)) {
-    errors.phone = '請輸入 09 開頭的 10 碼手機號碼';
-  }
-  return errors;
-}
+import { FIELDS, validateContact } from './contact.js';
 
 const isComplete = (d) => FIELDS.every(({ key }) => (d[key] ?? '').trim());
 
@@ -54,7 +31,7 @@ export function createProfileView(onDeleted) {
       disabled: true,
       onInput: (e) => {
         draft[key] = e.target.value;
-        showErrors(validate(draft));
+        showErrors(validateContact(draft));
       },
     });
   }
@@ -96,7 +73,7 @@ export function createProfileView(onDeleted) {
   }
 
   async function save() {
-    const errors = validate(draft);
+    const errors = validateContact(draft);
     if (Object.keys(errors).length) {
       showErrors(errors);
       await alertDialog({ title: '格式不正確', body: '請修正紅字標示的欄位再儲存。' });

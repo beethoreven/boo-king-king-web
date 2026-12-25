@@ -53,7 +53,9 @@ export async function confirmUserBlock(userId, name, nextStatus) {
   // ★ 主持的那些要講清楚怎麼救：停用之後他登不進來，按不了確認，那些場次
   //   會一直停在原地，直到日期過了被系統自動取消。
   if (data.as_gm.length) parts.push('主持的場次請到場次管理改派主持人——他之後登不進來，按不了確認。');
-  if (data.as_player.length) parts.push('預訂的場次請自行聯絡預訂者，或到場次管理取消。');
+  if (data.as_player.length) {
+    parts.push('預訂的場次請自行聯絡預訂者；要一次全部取消，用編輯畫面的「取消他預訂的所有場次」。');
+  }
 
   return confirmDialog({
     title: `${verb}前請確認`,
@@ -62,6 +64,39 @@ export async function confirmUserBlock(userId, name, nextStatus) {
     cancelText: '取消',
     danger: true,
   });
+}
+
+/**
+ * 一次取消這個人預訂的、還沒開演的所有場次。先列出來再問；他主持的不動。
+ * 有取消到東西就回 true。
+ */
+export async function cancelPlayerBookings(userId, name) {
+  const data = await fetchOrNull(`/api/admin/users/${userId}/future-bookings`, '未來場次');
+  if (!data) return false;
+  const who = name || '這個人';
+  if (!data.as_player.length) {
+    toast(`${who}沒有還沒開演的預約`);
+    return false;
+  }
+  const ok = await confirmDialog({
+    title: '取消他預訂的所有場次',
+    body: [
+      `會取消${who}預訂的以下 ${data.as_player.length} 場，系統不會寄信通知他：`,
+      lines(data.as_player, (b) => `${when(b)}《${b.mmg_name}》${b.status_label}`),
+    ].join('\n\n'),
+    confirmText: '全部取消',
+    cancelText: '先不要',
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    const r = await api.post(`/api/admin/users/${userId}/cancel-bookings`, {});
+    toast(`已取消 ${r.cancelled} 場`);
+    return r.cancelled > 0;
+  } catch (err) {
+    toast(err.message, { error: true });
+    return false;
+  }
 }
 
 /** 下架一齣戲之前：它未來還有哪些場次。沒有就不問，直接回 true。 */
