@@ -63,7 +63,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 - `connect-src` 只列自家的兩個後端（正式店家共用的與 demo 的）和 Google 登入元件需要的位址。就算哪天頁面被塞進一段惡意程式，它也沒辦法把登入憑證送到別的主機。
 - `script-src` 沒有 `'unsafe-inline'`，頁面裡不能有直接寫在 HTML 裡的程式。每家店的設定因此寫成 `index.html` 裡的 JSON，而不是一段 script。
 - `style-src` 刻意保留 `'unsafe-inline'`：不少元素是在程式裡直接設 style 屬性的，拿掉的話版面會跑掉；樣式被注入的風險遠小於程式。
-- `img-src` 列了 `blob:`（管理員上傳前在瀏覽器裡預覽的圖）與後端（還沒更新的後端，簡介頁的圖仍要跟它拿，見 `js/intro.js` 開頭）。
+- `img-src` 只有這個站自己（簡介頁的圖也放在這裡）與 `blob:`（管理員上傳前在瀏覽器裡預覽的圖）。
 
 `privacy.html`、`terms.html` 另外有自己的 meta CSP。`tests/site-config.test.mjs` 檢查 `index.html` 寫的後端主機有沒有列在 `_headers` 裡，`tests/doc-pages.test.mjs` 檢查兩份文件頁的 CSP。
 
@@ -178,7 +178,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 - `wrangler.jsonc` 的 `name` 就是 Worker 名稱，也是網址的第一段（`<name>.<帳號子網域>.workers.dev`），要跟 Cloudflare 上的 Project name 一樣。改名會部署出一個新的 Worker，舊的不會自動消失，要到 **Workers & Pages** 手動刪；改名之後後端的 `ALLOWED_ORIGINS` 與 Google OAuth 的授權來源都要跟著改。
 - 新增的檔案如果不是網站要用的，加進 `.assetsignore`。
 - `.nvmrc` 也決定 Cloudflare 建置時用的 Node 版本；沒有這個檔案的話，用 Cloudflare 的預設版本。
-- 換了後端主機的話，把它加進 `_headers` 的 `connect-src` 與 `img-src`。
+- 換了後端主機的話，把它加進 `_headers` 的 `connect-src`。
 - push 那家店的分支，Cloudflare 會自動重新部署。
 
 部署後確認：
@@ -204,7 +204,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 | | `__GOOGLE_CLIENT_ID__` | 這家店的 Google OAuth 用戶端 ID（不是機密） |
 | `wrangler.jsonc` | `name` | Worker 名稱，決定網址 |
 | `wrangler.jsonc` | `vars.API_BASE` | 後端網址加上 `/v/<店家識別>`，要跟 `index.html` 的那兩個值一致 |
-| `_headers` | `connect-src`、`img-src` | 要包含 `__BOO_KING_KING_API_HOST__` 的主機（所有分支共用一份） |
+| `_headers` | `connect-src` | 要包含 `__BOO_KING_KING_API_HOST__` 的主機（所有分支共用一份） |
 | `style.css`、`brand-mark.png`、`favicon.png` | `:root` 的配色 | 品牌 |
 
 ---
@@ -274,7 +274,7 @@ Google verifies identity once, at sign-in, in exchange for a session token issue
 - `connect-src` lists only our two backends (the one shared by live venues and the demo's) and the addresses Google's sign-in widget needs. Even if a malicious script were ever injected into the page, it could not send the sign-in credential to any other host.
 - `script-src` has no `'unsafe-inline'`, so the page cannot contain scripts written directly in the HTML. That is why each venue's settings are a JSON block in `index.html` rather than a script.
 - `style-src` deliberately keeps `'unsafe-inline'`: many elements get their style attributes set in code, and removing it would break the layout; injected styles are a far smaller risk than injected scripts.
-- `img-src` lists `blob:` (images an admin previews in the browser before uploading) and the backends (with a backend that has not been updated yet, intro-page images still come from it — see the top of `js/intro.js`).
+- `img-src` allows only this site itself (intro-page images live here too) and `blob:` (images an admin previews in the browser before uploading).
 
 `privacy.html` and `terms.html` also carry their own meta CSP. `tests/site-config.test.mjs` checks that the backend host written in `index.html` is listed in `_headers`, and `tests/doc-pages.test.mjs` checks the two document pages' CSP.
 
@@ -389,7 +389,7 @@ How to create the Worker (every field) is in Part E of the meta repo's README. W
 - `name` in `wrangler.jsonc` is the Worker's name and the first part of its URL (`<name>.<account subdomain>.workers.dev`), and must match the Project name on Cloudflare. Renaming deploys a new Worker; the old one does not disappear on its own and must be deleted by hand under **Workers & Pages**. After a rename, the backend's `ALLOWED_ORIGINS` and Google OAuth's authorized origins must change too.
 - Add any new file the website does not use to `.assetsignore`.
 - `.nvmrc` also sets the Node version Cloudflare's build uses; without it, Cloudflare's default version applies.
-- When the backend host changes, add the new host to `connect-src` and `img-src` in `_headers`.
+- When the backend host changes, add the new host to `connect-src` in `_headers`.
 - Pushing the venue's branch makes Cloudflare redeploy automatically.
 
 After deploying, check:
@@ -415,5 +415,5 @@ The frontend has no environment variables; each venue's differences live in thes
 | | `__GOOGLE_CLIENT_ID__` | The venue's Google OAuth client ID (not a secret) |
 | `wrangler.jsonc` | `name` | Worker name; decides the URL |
 | `wrangler.jsonc` | `vars.API_BASE` | Backend URL plus `/v/<venue id>`; must agree with those two values in `index.html` |
-| `_headers` | `connect-src`, `img-src` | Must include the host of `__BOO_KING_KING_API_HOST__` (one copy shared by every branch) |
+| `_headers` | `connect-src` | Must include the host of `__BOO_KING_KING_API_HOST__` (one copy shared by every branch) |
 | `style.css`, `brand-mark.png`, `favicon.png` | the `:root` colours | Branding |
