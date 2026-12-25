@@ -1,5 +1,6 @@
 /**
- * 這個站唯一的伺服器程式：收下後端推來的劇本簡介（內容與圖片），再回給訪客。
+ * 這個站唯一的伺服器程式：收下後端推來的劇本簡介（內容與圖片），再回給訪客；另外定時
+ * 讓後端保持醒著（見最下面的 scheduled）。
  *
  * 其他檔案都是靜態檔，由 Cloudflare 直接回，不經過這裡——只有「對不到靜態檔的網址」才會
  * 叫到這支。靜態檔不計次數；叫到這支的有每日次數上限（整個 Cloudflare 帳號共用），用完
@@ -24,6 +25,11 @@ const PUBLISH = '/_publish/';
 // 封面縮過之後通常一兩百 KB，一齣簡介的文字最多幾十 KB。
 const MAX_BYTES = 2 * 1024 * 1024;
 
+// 保活：後端從休眠醒來要半分鐘到一分鐘，等得比它久；沒成功就隔一下再試。
+const WAKE_TRIES = 3;
+const WAKE_TIMEOUT_MS = 120_000;
+const WAKE_RETRY_MS = 20_000;
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
@@ -31,6 +37,32 @@ export default {
     const name = pathname.slice(publishing ? PUBLISH.length : 1);
     if (!NAME.test(name)) return env.ASSETS.fetch(request);
     return publishing ? receive(request, env, name) : serve(request, env, name);
+  },
+
+  /**
+   * 保活：定時打後端的健康檢查，讓它不休眠，訪客點進來不用等它醒。那一支不碰資料庫。
+   * 時間表在 wrangler.jsonc 的 triggers，空的就不會跑。
+   *
+   * 從這裡打，而不是用外面的排程網站：那些網站等三十秒就算失敗，連續失敗太多次還會把工作
+   * 停掉；這裡等得到後端醒來，這一次失敗了，下一次照樣會打。
+   *
+   * ★ 失敗要拋出去，Cloudflare 的 Cron Events 才會記成失敗。
+   */
+  async scheduled(_event, env) {
+    const health = new URL('/api/health', env.API_BASE);
+    let problem;
+    for (let n = 0; n < WAKE_TRIES; n += 1) {
+      if (n) await new Promise((done) => setTimeout(done, WAKE_RETRY_MS));
+      try {
+        const answer = await fetch(health, { signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
+        await answer.body?.cancel();
+        if (answer.ok) return;
+        problem = `HTTP ${answer.status}`;
+      } catch (err) {
+        problem = err.name;
+      }
+    }
+    throw new Error(`後端沒有回應：${problem}`);
   },
 };
 

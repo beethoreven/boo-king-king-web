@@ -23,6 +23,13 @@
     "API_BASE": "https://boo-king-king-api.onrender.com/v/tutor-arthur"
   },
 
+  // 保活：定時打一下後端，讓它不休眠（worker/index.js 的 scheduled）。時間是 UTC，下面是
+  // 台北 06:00～02:00 每 10 分鐘。後端閒置 15 分鐘就會休眠，間隔不能比它長。
+  // ★ 只有自己有一個後端的站才開。共用 boo-king-king-api 的店家分支寫 []：那個服務不保活
+  //   （tests/site-config.test.mjs 會擋）。要關掉也是寫 []，整段刪掉的話 Cloudflare 會
+  //   留著原本的時間表。
+  "triggers": { "crons": [] },
+
   // 放簡介內容與圖片的地方。刻意不寫 id：第一次部署時 Cloudflare 會自己建一個，之後的
   // 部署沿用同一個。每個 Worker（每家店）各有自己的一份。
   "kv_namespaces": [{ "binding": "PUBLISHED" }],

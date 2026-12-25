@@ -107,3 +107,37 @@ test('方法不對回 405', async () => {
   assert.equal((await call('POST', '/intro/3.json', { body: 'x' })).status, 405);
   assert.equal((await call('GET', '/_publish/intro/3.json')).status, 405);
 });
+
+// ── 保活 ─────────────────────────────────────────────────────────
+
+/** 照順序回這些狀態碼（用完就一直回最後一個），重試之間不真的等。回傳打過哪些網址。 */
+async function wake(...statuses) {
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return new Response('x', { status: statuses.length > 1 ? statuses.shift() : statuses[0] });
+  };
+  const wait = globalThis.setTimeout;
+  globalThis.setTimeout = (done) => wait(done, 0);
+  try {
+    await worker.scheduled({}, env);
+    return { urls };
+  } catch (error) {
+    return { urls, error };
+  } finally {
+    globalThis.setTimeout = wait;
+  }
+}
+
+test('定時打後端的健康檢查，沒醒就再試一次', async () => {
+  assert.deepEqual(await wake(200), { urls: ['https://backend.example/api/health'] });
+  const { urls, error } = await wake(503, 200);
+  assert.equal(urls.length, 2);
+  assert.equal(error, undefined);
+});
+
+test('一直沒醒的話要拋出去，Cloudflare 才會記成失敗', async () => {
+  const { urls, error } = await wake(503);
+  assert.equal(urls.length, 3);
+  assert.match(error.message, /HTTP 503/);
+});

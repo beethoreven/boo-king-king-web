@@ -75,6 +75,14 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 - Worker 不認得推上來的東西是不是真的，會把票券拿回去問 `wrangler.jsonc` 裡寫的那個後端，它說是才收。所以 `vars.API_BASE` 要跟 `index.html` 的後端網址、店家識別是同一個，測試會比對。
 - 放內容的 KV 不用自己建：第一次部署時 Cloudflare 會照 `kv_namespaces` 建一個，之後沿用。
 
+### 讓後端保持醒著
+
+Render 免費方案的服務閒置 15 分鐘就休眠，之後的第一個人要等半分鐘到一分鐘。要隨時點得開的站，由這個站的 Worker 定時打後端的 `/api/health`（`worker/index.js` 的 `scheduled`，那一支不碰資料庫）。時間表是 `wrangler.jsonc` 的 `triggers.crons`，推上去就生效，不用到 Cloudflare 設定。
+
+- **時間是 UTC。** `*/10 0-17,22-23 * * *` 是台北 06:00～02:00 每 10 分鐘；全天候寫 `*/10 * * * *`。間隔要比 15 分鐘短。
+- **為什麼不用外面的排程網站：** 它們等 30 秒就算失敗，比後端醒來的時間還短，連續失敗太多次還會把工作停掉。Worker 等得到後端醒來；這一次失敗了，下一次照樣會打。
+- **共用一個後端的店家分支寫 `[]`：** 那個服務不保活，寫成每隔幾分鐘打一次的話測試會擋。要關掉也是寫 `[]`，整段刪掉的話 Cloudflare 會留著原本的時間表。
+
 ### 根目錄就是網站
 
 `wrangler.jsonc` 的 `assets.directory` 是 repo 根目錄，所以根目錄裡的每一個檔案預設都會變成公開網址。不該公開的（`.git`、`README.md`、`wrangler.jsonc`、`tests/`…）列在 `.assetsignore`；新增的檔案如果不是網站要用的，也要加進去。
@@ -96,7 +104,7 @@ Google 只在登入當下驗一次身分，換成後端簽發的 session token�
 | `_redirects` | `/mmg/*` 導到 `index.html` |
 | `.assetsignore` | 部署時不上傳成網址的檔案 |
 | `wrangler.jsonc` | Cloudflare 的部署設定，含這家店的後端網址（`vars.API_BASE`） |
-| `worker/index.js` | 這個站的 Worker：收下後端推來的簡介內容，回給訪客 |
+| `worker/index.js` | 這個站的 Worker：收下後端推來的簡介內容，回給訪客；定時讓後端保持醒著 |
 | `.nvmrc` | Node 版本：本機跑測試與 Cloudflare 建置都照它 |
 | `js/site-config.js` | 讀 `index.html` 的設定 |
 | `js/main.js` | 進入點：啟動、頂端列、畫面切換 |
@@ -204,6 +212,7 @@ Worker 怎麼建（逐欄填什麼）在 meta repo README 的 Part E。前端自
 | | `__GOOGLE_CLIENT_ID__` | 這家店的 Google OAuth 用戶端 ID（不是機密） |
 | `wrangler.jsonc` | `name` | Worker 名稱，決定網址 |
 | `wrangler.jsonc` | `vars.API_BASE` | 後端網址加上 `/v/<店家識別>`，要跟 `index.html` 的那兩個值一致 |
+| `wrangler.jsonc` | `triggers.crons` | 保活的時間表（UTC）。共用後端的店家是 `[]` |
 | `_headers` | `connect-src` | 要包含 `__BOO_KING_KING_API_HOST__` 的主機（所有分支共用一份） |
 | `style.css`、`brand-mark.png`、`favicon.png` | `:root` 的配色 | 品牌 |
 
@@ -286,6 +295,14 @@ Script intro pages are public and their URLs are used in advertising. When a ven
 - The Worker cannot tell whether pushed content is genuine, so it takes the ticket back to the backend named in `wrangler.jsonc` and only accepts the content if the answer is yes. `vars.API_BASE` must therefore match the backend URL and venue id in `index.html`; a test compares them.
 - The KV namespace needs no setup: Cloudflare creates it from `kv_namespaces` on the first deploy and reuses it afterwards.
 
+### Keeping the Backend Awake
+
+A free Render service goes to sleep after 15 idle minutes, and the next visitor waits half a minute to a minute. For a site that must open at any time, this site's Worker calls the backend's `/api/health` on a schedule (`scheduled` in `worker/index.js`; that endpoint never touches the database). The schedule is `triggers.crons` in `wrangler.jsonc` and takes effect on push, with nothing to set in Cloudflare.
+
+- **Times are UTC.** `*/10 0-17,22-23 * * *` means every 10 minutes from 06:00 to 02:00 in Taipei; round the clock is `*/10 * * * *`. The interval must be shorter than 15 minutes.
+- **Why not an external scheduling site:** those give up after 30 seconds, less than the backend needs to wake, and disable a job after too many failures in a row. The Worker waits until the backend is up, and after a failure the next run still happens.
+- **Venue branches that share one backend use `[]`:** that service is not kept awake, and a test rejects a schedule that repeats every few minutes. `[]` is also how to turn it off; deleting the whole section makes Cloudflare keep the previous schedule.
+
 ### The Repo Root Is the Website
 
 `assets.directory` in `wrangler.jsonc` is the repo root, so by default every file in it becomes a public URL. Files that must not be public (`.git`, `README.md`, `wrangler.jsonc`, `tests/`, …) are listed in `.assetsignore`; any new file that the website does not use must be added there too.
@@ -307,7 +324,7 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 | `_redirects` | Sends `/mmg/*` to `index.html` |
 | `.assetsignore` | Files not uploaded as URLs on deploy |
 | `wrangler.jsonc` | Cloudflare deployment settings, including this venue's backend URL (`vars.API_BASE`) |
-| `worker/index.js` | This site's Worker: takes in intro content pushed by the backend and serves it to visitors |
+| `worker/index.js` | This site's Worker: takes in intro content pushed by the backend and serves it to visitors; keeps the backend awake on a schedule |
 | `.nvmrc` | Node version, used both for local tests and by Cloudflare's build |
 | `js/site-config.js` | Reads the settings in `index.html` |
 | `js/main.js` | Entry point: startup, top bar, screen switching |
@@ -415,5 +432,6 @@ The frontend has no environment variables; each venue's differences live in thes
 | | `__GOOGLE_CLIENT_ID__` | The venue's Google OAuth client ID (not a secret) |
 | `wrangler.jsonc` | `name` | Worker name; decides the URL |
 | `wrangler.jsonc` | `vars.API_BASE` | Backend URL plus `/v/<venue id>`; must agree with those two values in `index.html` |
+| `wrangler.jsonc` | `triggers.crons` | Keep-awake schedule (UTC); `[]` for venues on the shared backend |
 | `_headers` | `connect-src` | Must include the host of `__BOO_KING_KING_API_HOST__` (one copy shared by every branch) |
 | `style.css`, `brand-mark.png`, `favicon.png` | the `:root` colours | Branding |
