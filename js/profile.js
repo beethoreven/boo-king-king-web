@@ -98,8 +98,8 @@ export function createProfileView(onDeleted) {
       state.editing = false;
       // 預約畫面靠 currentUser.has_contact 判斷能不能訂場，清空聯絡資料
       // 之後那個值就過期了。重問一次狀態，不然他會在別的畫面看到跟這裡
-      // 不一致的結果。
-      await refreshStatus();
+      // 不一致的結果。問不到也不算儲存失敗：資料已經寫進去了。
+      await refreshStatus().catch(() => {});
       toast('已儲存');
     } catch (err) {
       // 後端也會驗一次。走到這裡代表前端漏了什麼，把它顯示出來而不是

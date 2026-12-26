@@ -388,6 +388,11 @@ select option { background: var(--surface); color: var(--ink); }
   gap: 16px;
 }
 
+/* 後端休眠時的等待畫面（js/wake.js）。要蓋過其他對話框與簡介頁編輯時的遮罩（1000）：
+   那些畫面裡的動作正是在等它。 */
+.modal-layer--wake { z-index: 1100; }
+.modal-layer--wake .loading { padding: 4px 0; }
+
 .modal__title { font-size: 16px; font-weight: 700; }
 /* 對話框內文常常是多行（缺漏項目清單、預訂者資料、主持人名單），
    內容是用 \n 串起來的純文字，沒有這行就會全部摺成一行。 */

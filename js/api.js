@@ -134,6 +134,48 @@ export class ApiError extends Error {
   }
 }
 
+// ── 連不上後端 ───────────────────────────────────────────────────
+//
+// fetch 直接失敗時，瀏覽器只給一句「Failed to fetch」，看不出原因。最常見的是後端休眠了
+// （見 wake.js），所以不把那一句丟給使用者，改成等後端醒來再繼續：
+//
+//   讀取（與登入）   可以安心重送，等到後端醒了就自動重送，呼叫的人感覺不到
+//   寫入             送出之後才斷的話，可能已經寫進去了，不能自動重送。改成太久沒跟後端說過
+//                    話時，先確認它醒著再送出，失敗就幾乎不會發生在寫入上
+const ASLEEP_AFTER_MS = 10 * 60_000;   // 後端閒置 15 分鐘會休眠，抓短一點
+const WAKE_ROUNDS = 3;                 // 後端明明醒著、這個請求卻一直失敗：不要無止盡地等
+const PROBE_TIMEOUT_MS = 90_000;
+
+export class UnreachableError extends ApiError {
+  /** unsure：請求已經送出去了，不知道後端有沒有做。 */
+  constructor(message, { unsure = false } = {}) {
+    super(0, message, null);
+    this.unsure = unsure;
+  }
+}
+
+/** 叫醒後端用的網址，不碰資料庫。帶店家前綴，後端才會允許這個站讀它的回應。 */
+export const WAKE_URL = apiUrl('/api/health');
+
+let lastContactAt = 0;
+
+/** 後端現在有沒有回應。 */
+export async function backendAwake() {
+  try {
+    const res = await fetch(WAKE_URL, { cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    if (res.ok) lastContactAt = Date.now();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 連不上時怎麼等。main.js 啟動時註冊（wake.js），避免這一層直接相依於畫面。 */
+let waker = null;
+export function setWaker(value) {
+  waker = value;
+}
+
 // ── 後端說「現在比較多人，請稍候再試」時，自己等一下再送 ─────────────
 //
 // 後端對每家店同時處理的請求數有上限，超過就馬上回 503，不讓它們排隊（後端 app.py 的
@@ -154,7 +196,14 @@ async function shouldRetry(res, method, attempt) {
 /** 每次多等一倍（最多 4 秒，全部加起來十幾秒），再加一點隨機，免得大家又同時送出去。 */
 const busyDelay = (attempt) => Math.min(BUSY_BASE_MS * 2 ** attempt, BUSY_MAX_MS) * (0.75 + Math.random() / 2);
 
-async function request(method, path, { body, query, file, asBlob } = {}) {
+/**
+ * again  可以重送而不會多做一次。讀取一律可以；寫入要自己確定才寫。
+ * quiet  連不上就直接失敗，不顯示等待畫面。
+ */
+async function request(method, path, {
+  body, query, file, asBlob, again = method === 'GET', quiet = false,
+} = {}) {
+  const wake = quiet ? null : waker;
   const url = new URL(API_BASE + path, window.location.origin);
   if (query) {
     // 空字串一律不送——後端把「有這個參數但是空的」跟「沒有這個參數」
@@ -173,13 +222,34 @@ async function request(method, path, { body, query, file, asBlob } = {}) {
   if (file !== undefined) headers['Content-Type'] = file.type || 'application/octet-stream';
 
   const startedAt = DEBUG_API ? performance.now() : 0;
+  if (!again && wake && Date.now() - lastContactAt > ASLEEP_AFTER_MS
+      && !await wake.slow(backendAwake()) && !await wake.wait()) {
+    throw new UnreachableError('連不上系統，剛才的操作沒有送出，請稍後再試');
+  }
+
   let res;
+  let rounds = 0;
   for (let attempt = 0; ; attempt += 1) {
-    res = await fetch(url, {
+    const sent = fetch(url, {
       method,
       headers,
       body: file !== undefined ? file : (body !== undefined ? JSON.stringify(body) : undefined),
     });
+    try {
+      res = await (again && wake ? wake.slow(sent) : sent);
+    } catch {
+      if (!again) {
+        throw new UnreachableError(
+          '連線中斷，不確定剛才的操作有沒有完成。請先重新整理確認，再決定要不要重做。', { unsure: true });
+      }
+      rounds += 1;
+      if (!wake || rounds > WAKE_ROUNDS || !await wake.wait()) {
+        throw new UnreachableError('連不上系統，請稍後再試');
+      }
+      attempt -= 1;   // 等後端醒來不算在「後端忙」的重送次數裡
+      continue;
+    }
+    lastContactAt = Date.now();
     if (!await shouldRetry(res, method, attempt)) break;
     await new Promise((done) => setTimeout(done, busyDelay(attempt)));
   }
@@ -224,8 +294,8 @@ async function request(method, path, { body, query, file, asBlob } = {}) {
 }
 
 export const api = {
-  get: (path, query) => request('GET', path, { query }),
-  post: (path, body) => request('POST', path, { body }),
+  get: (path, query, options) => request('GET', path, { ...options, query }),
+  post: (path, body, options) => request('POST', path, { ...options, body }),
   put: (path, body) => request('PUT', path, { body }),
   patch: (path, body) => request('PATCH', path, { body }),
   // DELETE 用查詢字串帶參數而不是 body：帶 body 的 DELETE 在各層
