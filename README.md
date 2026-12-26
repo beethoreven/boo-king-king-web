@@ -56,6 +56,12 @@ boo-king-king/                 ← meta repo（不部署）
 
 Google 只在登入當下驗一次身分，換成後端簽發的 session token，存在 `localStorage`，之後每個請求都帶它。關掉分頁、重新整理之後仍然是登入狀態，不靠 Google 的自動登入決定有沒有登入。Google 的 ID token 效期約一小時，拿它當長效憑證會讓使用者每小時被打斷一次。流程在 `js/auth.js`。
 
+問不到後端「我是誰」（連不上、後端出錯）不等於沒登入，只有後端明確回 401 才會回到登入畫面。
+
+### 後端休眠時的等待畫面
+
+後端一段時間沒有人用就會休眠。這時候請求不是等很久，就是被主機商入口的機器人驗證擋下；那個驗證只有直接用瀏覽器打開才過得去，所以被擋時畫面會請使用者按「叫醒系統」，在新分頁打開後端，醒來之後原本的頁面自動繼續（Google 登入也不必重按）。讀取會自動重送；寫入不會，改成閒置太久時先確認後端醒著再送出，避免同一件事做兩次。流程在 `js/api.js` 的 `request` 與 `js/wake.js`。
+
 ### 內容安全政策（`_headers`）
 
 `_headers` 對所有頁面送 Content-Security-Policy，所有店家分支共用一份：
@@ -111,6 +117,7 @@ Render 免費方案的服務閒置 15 分鐘就休眠，之後的第一個人要
 | `js/main.js` | 進入點：啟動、頂端列、畫面切換 |
 | `js/route.js` | 網址路由（`?view=&tab=&sub=`）與網址名稱對照表 |
 | `js/api.js` | 唯一的 fetch 出口，統一處理 token 與 401／403 |
+| `js/wake.js` | 後端休眠時的等待畫面 |
 | `js/auth.js` | Google 登入與登入狀態 |
 | `js/register.js` | 註冊表單 |
 | `js/profile.js` | 使用者自己的資料（預設唯讀，按「編輯」才解鎖） |
@@ -277,6 +284,12 @@ Save and reload, and the change is live; deploying just puts the files up as the
 
 Google verifies identity once, at sign-in, in exchange for a session token issued by the backend; the token is kept in `localStorage` and sent with every request. Closing the tab or reloading leaves the user signed in, without relying on Google's automatic sign-in to decide whether someone is signed in. A Google ID token lasts about an hour, so using it as a long-lived credential would interrupt the user every hour. The flow is in `js/auth.js`.
 
+Failing to learn who the user is (backend unreachable, or an error on its side) is not the same as being signed out; only an explicit 401 from the backend leads back to the sign-in screen.
+
+### The waiting screen while the backend is asleep
+
+The backend goes to sleep after a period without traffic. A request then either takes a long time or is stopped by the hosting provider's bot check, which only passes when the address is opened directly in a browser. In that case the page asks the user to press a wake-up button that opens the backend in a new tab; once it is awake, the original page carries on by itself, including a Google sign-in already in progress. Reads are resent automatically. Writes are not: after a long idle period the page first confirms the backend is awake and only then sends them, so nothing is done twice. The flow is in `request` in `js/api.js` and in `js/wake.js`.
+
 ### Content Security Policy (`_headers`)
 
 `_headers` sends a Content-Security-Policy with every page; all venue branches share one copy:
@@ -332,6 +345,7 @@ Unknown URLs return 404 instead of falling back to `index.html`: every screen ch
 | `js/main.js` | Entry point: startup, top bar, screen switching |
 | `js/route.js` | URL routing (`?view=&tab=&sub=`) and the table of URL names |
 | `js/api.js` | The only way out to `fetch`; handles the token and 401/403 in one place |
+| `js/wake.js` | The waiting screen while the backend is asleep |
 | `js/auth.js` | Google sign-in and sign-in state |
 | `js/register.js` | Registration form |
 | `js/profile.js` | The user's own details (read-only until "edit" is pressed) |

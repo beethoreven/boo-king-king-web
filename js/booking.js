@@ -799,7 +799,10 @@ export function createBookingView() {
       // fetch），也可能是送到了、寫入成功但回應在路上遺失——兩種都要讓
       // 使用者「什麼都沒改就重按」時沿用同一組 id，交給後端的 ON CONFLICT
       // 判斷這是不是同一次意圖，而不是無條件建出第二筆。
-      await alertDialog({ title: '預約失敗', body: err.message });
+      await alertDialog(err.unsure
+        ? { title: '不確定有沒有預約成功',
+            body: '連線中斷了。請先到「我預訂的場次」查看，沒有看到這一筆再重新送出。' }
+        : { title: '預約失敗', body: err.message });
     } finally {
       state.submitting = false;
       render();

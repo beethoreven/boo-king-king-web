@@ -86,15 +86,19 @@ export function hasRole(minimum) {
 /**
  * 用現有的 token 問後端「我是誰」。
  * 沒有 token、或 token 已失效，回傳 null。
+ *
+ * ★ 問不到（連不上、後端出錯）不等於沒登入：往外丟，由畫面決定怎麼說。當成沒登入的話，
+ *   登入憑證明明還在，使用者卻被丟回登入畫面。
  */
-export async function refreshStatus() {
+export async function refreshStatus(options) {
   if (!getToken()) {
     identity = SIGNED_OUT;
     return null;
   }
   try {
-    identity = identityFrom(await api.get('/auth/status'));
-  } catch {
+    identity = identityFrom(await api.get('/auth/status', undefined, options));
+  } catch (err) {
+    if (err.status !== 401) throw err;
     // 401 已經在 api.js 清掉 token 並觸發 handler
     identity = SIGNED_OUT;
   }
@@ -103,7 +107,8 @@ export async function refreshStatus() {
 
 /** 拿 Google ID token 換我們自己的 session token。 */
 async function loginWithGoogle(idToken) {
-  const result = await api.post('/auth/login', { id_token: idToken });
+  // 可以重送：重送頂多多一張 session。後端休眠時等它醒來就接著登入，不必再按一次 Google。
+  const result = await api.post('/auth/login', { id_token: idToken }, { again: true });
   setToken(result.session_token);
   // 沒註冊過的人一樣拿到 session——註冊那一步需要一張憑證來證明「填表的
   // 就是剛才登入的那個 email」。回傳 null 讓呼叫端知道還不能進主畫面，
@@ -132,7 +137,7 @@ export async function register(data) {
 
 export async function logout() {
   try {
-    await api.post('/auth/logout');
+    await api.post('/auth/logout', undefined, { quiet: true });
   } catch {
     // 後端說不行也沒關係——本地清掉 token，登出的目的就達成了
   }

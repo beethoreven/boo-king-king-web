@@ -24,12 +24,13 @@ for (const [name, value] of Object.entries({
   setTimeout: (fn) => { queueMicrotask(fn); return 0; },      // 測試裡不真的等
 })) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 
-const { api, publicIntro, countIntroView } = await import('../js/api.js');
+const { api, publicIntro, countIntroView, setWaker, WAKE_URL } = await import('../js/api.js');
+const { refreshStatus } = await import('../js/auth.js');
 
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 const busy = (code) => json(503, { error: '現在使用的人比較多，請稍候再試', code });
 
-beforeEach(() => { calls.length = 0; beacons.length = 0; });
+beforeEach(() => { calls.length = 0; beacons.length = 0; setWaker(null); });
 
 test('後端忙的時候等一下再送，輪到了就照常', async () => {
   respond = (n) => (n < 3 ? busy('busy') : json(201, { id: 7 }));
@@ -69,4 +70,68 @@ test('公開簡介從這個站拿，而且不帶登入憑證', async () => {
   await assert.rejects(publicIntro(4), { status: 404 });
   countIntroView(3);
   assert.deepEqual(beacons, ['https://backend.example/v/shop/api/public/mmg/3/view']);
+});
+
+// ── 連不上後端 ──────────────────────────────────────────
+
+const offline = () => { throw new TypeError('Failed to fetch'); };
+/** 假的等待畫面：wait() 依序回傳 answers，記下被等了幾次。 */
+const fakeWaker = (...answers) => {
+  const waker = { waits: 0, slow: (promise) => promise, wait: async () => answers[waker.waits++] ?? true };
+  setWaker(waker);
+  return waker;
+};
+
+test('讀取與登入連不上時，等後端醒來自動重送', async () => {
+  const waker = fakeWaker();
+  respond = (n) => (n === 1 ? offline() : json(200, [1]));
+  assert.deepEqual(await api.get('/api/mmg'), [1]);
+  calls.length = 0;
+  assert.deepEqual(await api.post('/auth/login', {}, { again: true }), [1]);
+  assert.deepEqual([waker.waits, calls.length], [2, 2]);
+});
+
+test('使用者不等了、或後端醒著卻一直失敗：停下來，而且不是瀏覽器的原文', async () => {
+  respond = offline;
+  fakeWaker(false);
+  await assert.rejects(api.get('/api/mmg'), { status: 0, message: '連不上系統，請稍後再試' });
+  assert.equal(calls.length, 1);
+  calls.length = 0;
+  fakeWaker();
+  await assert.rejects(api.get('/api/mmg'), { status: 0 });
+  assert.equal(calls.length, 4);
+});
+
+test('寫入送出去才斷的，不自動重送，而且說不確定', async () => {
+  respond = () => json(200, []);
+  await api.get('/api/mmg');                 // 剛跟後端說過話
+  calls.length = 0;
+  const waker = fakeWaker();
+  respond = offline;
+  await assert.rejects(api.post('/api/bookings', {}), { status: 0, unsure: true });
+  assert.deepEqual([waker.waits, calls.length], [0, 1]);
+});
+
+test('太久沒跟後端說話，寫入之前先確認它醒著；不等了就一定沒送出', async (t) => {
+  const later = Date.now() + 60 * 60_000;
+  t.mock.method(Date, 'now', () => later);
+  respond = offline;
+  fakeWaker(false);
+  await assert.rejects(api.post('/api/bookings', {}), { status: 0, unsure: false });
+  assert.deepEqual(calls.map((c) => c.url), [WAKE_URL]);
+
+  calls.length = 0;
+  respond = (n) => (n === 1 ? offline() : json(201, { id: 7 }));
+  fakeWaker(true);
+  assert.deepEqual(await api.post('/api/bookings', {}), { id: 7 });
+  assert.deepEqual(calls.map((c) => c.method), ['GET', 'POST']);
+});
+
+test('問不到「我是誰」不等於沒登入', async () => {
+  respond = offline;
+  await assert.rejects(refreshStatus({ quiet: true }), { status: 0 });
+  respond = () => json(500, { error: 'x' });
+  await assert.rejects(refreshStatus(), { status: 500 });
+  respond = () => json(401, { error: 'x' });
+  assert.equal(await refreshStatus(), null);
 });

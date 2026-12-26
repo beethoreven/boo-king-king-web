@@ -60,9 +60,11 @@ export async function startIntroPage(app, rawId) {
   }
 
   // 有登入憑證的人才問一次身分（沒有的話這一步不會發任何請求）。
-  const user = await refreshStatus();
+  // 只是來看的人，連不上後端就當成訪客：內容在這個站自己身上，照樣看得到，不必請他叫醒後端。
+  const wantsEdit = new URLSearchParams(window.location.search).get('edit') === '1';
+  const user = await refreshStatus({ quiet: !wantsEdit }).catch(() => null);
   const isAdmin = Boolean(user) && hasRole(1);
-  const editing = isAdmin && new URLSearchParams(window.location.search).get('edit') === '1';
+  const editing = isAdmin && wantsEdit;
 
   try {
     const data = editing

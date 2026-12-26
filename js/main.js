@@ -12,7 +12,8 @@
  *   退回是後來獨立加上去的，而它正好就是路由需要的那道保護。
  */
 
-import { setUnauthorizedHandler } from './api.js';
+import { setUnauthorizedHandler, setWaker } from './api.js';
+import { createWaker, createWakeScreen } from './wake.js';
 import { refreshStatus, logout, getUser, hasRole, renderGoogleButton,
          getPendingRegistration, getBlockedStatus } from './auth.js';
 import { el, clear, toast } from './ui.js';
@@ -530,6 +531,20 @@ function renderBlocked() {
 const INTRO_PATH = /^\/mmg\/([^/]*)\/?$/;
 const introMatch = window.location.pathname.match(INTRO_PATH);
 
+/** 有登入憑證，但問不到後端「我是誰」。登入狀態還在，所以不是登入畫面。 */
+function renderUnavailable(message) {
+  clear(app);
+  app.append(
+    renderTopbar(),
+    el('div', { class: 'empty' }, [
+      el('div', {}, message),
+      el('button', {
+        class: 'btn btn--primary btn--small', style: 'margin-top:16px', onClick: () => start(),
+      }, '再試一次'),
+    ]),
+  );
+}
+
 async function start() {
   if (introMatch) {
     await startIntroPage(app, introMatch[1]);
@@ -540,7 +555,13 @@ async function start() {
   currentView = viewRoute.toKey(readRoute().view) || 'booking';
   clear(app);
   app.append(el('div', { class: 'loading' }, '載入中…'));
-  const user = await refreshStatus();
+  let user;
+  try {
+    user = await refreshStatus();
+  } catch (err) {
+    renderUnavailable(err.message);
+    return;
+  }
   if (user) renderApp();
   else if (getPendingRegistration()) renderRegister();
   else if (getBlockedStatus()) renderBlocked();
@@ -568,4 +589,5 @@ if (!introMatch) {
   });
 }
 
+setWaker(createWaker(createWakeScreen()));
 start();
