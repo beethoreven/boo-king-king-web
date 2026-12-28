@@ -179,7 +179,7 @@ export function createMyBookingsView({ tab } = {}) {
   function render() {
     clear(root);
     if (state.loading) { root.append(spinner()); return; }
-    if (!state.tab) { root.append(el('div', { class: 'empty' }, '讀不到資料')); return; }
+    if (!state.tab) { root.append(el('div', { class: 'empty' }, '讀取失敗，請稍後再試')); return; }
 
     const t = state.data[state.tab];
 

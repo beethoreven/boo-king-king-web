@@ -9,7 +9,7 @@
  */
 
 import { api } from './api.js';
-import { confirmDialog, toast } from './ui.js';
+import { BOOKING_STATUS_LABEL, confirmDialog, toast } from './ui.js';
 
 // 一個對話框最多列幾筆。再多就講「還有 N 筆」——列幾十行的對話框會超出
 // 手機畫面，而那時候管理員要的是「去場次管理處理」，不是在對話框裡讀完。
@@ -141,7 +141,7 @@ export async function confirmRevive(bookingId, target) {
   }
   if (doubleBooked) {
     const who = data.booked.map((b) => `第 ${b.position} 序位 ${b.player_name || '—'}`).join('、');
-    parts.push(`這個時段已經有成立的場次（${who}），改成已成立之後會有兩組同時成立。`);
+    parts.push(`這個時段已經有成立的場次（${who}），改成「${BOOKING_STATUS_LABEL.booked}」之後會有兩組同時成立。`);
   }
 
   return confirmDialog({
@@ -154,19 +154,20 @@ export async function confirmRevive(bookingId, target) {
 }
 
 /**
- * 從別的狀態改回「待主持確認」之前：主持人的確認會全部取消，系統會寄信請他們
+ * 從別的狀態改回「等待主持人確認」之前：主持人的確認會全部取消，系統會寄信請他們
  * 重新確認（後端 bookings_admin.update 與 notify_events ⑩）。
  * gms 是 [{ name, role }]，已指定的那幾位。
  */
 export function confirmReconfirm(gms) {
+  const status = BOOKING_STATUS_LABEL.gm_confirm;
   const body = gms.length
-    ? '改回「待主持確認」之後，主持人原本的確認會全部取消，'
+    ? `改回「${status}」之後，主持人原本的確認會全部取消，`
       + `系統會寄信請以下主持人重新確認：\n\n${gms.map((g) => `${g.name}（${g.role}）`).join('\n')}`
       + '\n\n在他們重新確認之前，這筆預約不會成立。'
-    : '改回「待主持確認」之後，這筆預約要等主持人確認才會成立，'
+    : `改回「${status}」之後，這筆預約要等主持人確認才會成立，`
       + '但目前沒有指定任何主持人——請記得指定。';
   return confirmDialog({
-    title: '改回待主持確認',
+    title: `改回「${status}」`,
     body,
     confirmText: '確定改回',
     cancelText: '取消',

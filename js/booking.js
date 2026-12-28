@@ -211,9 +211,11 @@ export function createBookingView() {
   // 不擋著的話會先看到一個空的劇本選單加上「場次」等空區塊，
   // 那看起來像是載完了但沒有資料。
   const loadingNode = spinner();
+  // 劇本清單讀不到時，只留一個空的選單看起來就像「沒有劇本」。
+  const failedNode = el('div', { class: 'empty', hidden: true }, '讀取失敗，請稍後再試');
 
   root.append(
-    loadingNode, scriptSection, tagSection, slotSection,
+    scriptSection, loadingNode, failedNode, tagSection, slotSection,
     el('div', { class: 'spacer' }), submitSection,
   );
 
@@ -228,6 +230,8 @@ export function createBookingView() {
     y: '', mo: '', d: '', h: '', mi: '',
     slot: null,         // 該時段的排隊狀況
     loading: true,      // 劇本清單還在路上
+    failed: false,      // 劇本清單讀取失敗（≠ 真的沒有劇本）
+    picking: false,     // 剛選的那一齣還在路上
     submitting: false,
     // 這次「送出預約」意圖的冪等鍵，只在真正送出時才產生（見 submit()）。
     // 日期或時間改變，都代表變成另一次意圖，必須清成
@@ -375,7 +379,9 @@ export function createBookingView() {
     render();
     try {
       state.scripts = await api.get('/api/mmg');
+      state.failed = false;
     } catch (err) {
+      state.failed = true;
       toast(err.message, { error: true });
     }
     state.loading = false;
@@ -388,6 +394,9 @@ export function createBookingView() {
   }
 
   function resetBelowScript() {
+    // 前一齣還在路上的時段狀況與時段清單，回來也不要了：不丟掉的話會寫到新的這一齣上。
+    slotSeq += 1;
+    timesSeq += 1;
     state.requestId = null;
     state.y = ''; state.mo = ''; state.d = ''; state.h = ''; state.mi = '';
     for (const f of [fieldYear, fieldMonth, fieldDay, fieldHour, fieldMinute]) f.value = '';
@@ -417,6 +426,10 @@ export function createBookingView() {
     // 先鎖住。換劇本的當下還不知道新劇本有沒有簡介，讓按鈕停在上一齣的
     // 連結上是最糟的——會把人帶去別齣戲的簡介。
     refreshIntro();
+    // 前一齣的內容先收起來。留在畫面上的話，使用者會對著它繼續選日期、打字，等新的
+    // 一齣載完整塊換掉，打到一半的欄位就跳掉了。
+    state.picking = Boolean(value);
+    render();
     if (value) {
       try {
         // 兩支一起發，不要一支等完再發另一支——它們互不相依，串起來只是
@@ -434,6 +447,7 @@ export function createBookingView() {
       }
     }
     if (seq !== scriptSeq) return;
+    state.picking = false;
     refreshIntro();
     applyAvailability();
     render();
@@ -678,8 +692,9 @@ export function createBookingView() {
    *   （即使是同一個字串）在部分瀏覽器會重置游標位置。
    */
   function render() {
-    loadingNode.hidden = !state.loading;
-    scriptSection.hidden = state.loading;
+    loadingNode.hidden = !state.loading && !state.picking;
+    failedNode.hidden = state.loading || !state.failed;
+    scriptSection.hidden = state.loading || state.failed;
     if (state.loading) {
       tagSection.hidden = true;
       slotSection.hidden = true;

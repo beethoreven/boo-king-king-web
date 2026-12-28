@@ -189,7 +189,7 @@ a:hover { color: #4a3b18; }   /* accent 壓深一階。白底上往亮走＝對�
 
 .select-wrap--disabled::after { border-color: var(--ink-disabled); }
 
-select, input[type="text"], input[type="number"], input[type="date"],
+select, input[type="text"], input[type="number"], input[type="date"], input[type="datetime-local"],
 input[type="time"], input[type="email"], input[type="url"], textarea {
   width: 100%;
   appearance: none;
@@ -204,8 +204,8 @@ input[type="time"], input[type="email"], input[type="url"], textarea {
   font-family: inherit;
 }
 
-input[type="text"], input[type="number"], input[type="email"],
-input[type="date"], input[type="time"], input[type="url"], textarea {
+input[type="text"], input[type="number"], input[type="email"], input[type="date"],
+input[type="datetime-local"], input[type="time"], input[type="url"], textarea {
   padding-right: 18px;
 }
 

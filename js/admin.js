@@ -8,7 +8,7 @@
 
 import { api } from './api.js';
 import { el, clear, select, field, toast, confirmDialog, alertDialog, spinner, scriptName, asyncLink,
-         dualPrice, dayTypeOf, DAY_TYPE_LABEL } from './ui.js';
+         dualPrice, dayTypeOf, BOOKING_STATUS_LABEL, DAY_TYPE_LABEL } from './ui.js';
 import { adminMaySave } from './conflicts.js';
 import { cancelPlayerBookings, confirmUserBlock, confirmMmgDelist, confirmRevive } from './impact.js';
 import { setRouteTab, setRouteSub, slugs, assertSlugs, slugGap, slugGapNode,
@@ -88,15 +88,12 @@ const MMG_STATUS_OPTIONS = [
   { value: 'inactive', label: '下架' },
 ];
 
-// ★ 沒有「待主持確認」與「待收訂金」：這家店只有一位主持人、建立時就
+// ★ 沒有「等待主持人確認」與「等待支付訂金」：這家店只有一位主持人、建立時就
 //   視為已確認（gm_mode=single），而且不收訂金（deposit=off），那兩個
 //   狀態推導不出來。留在選單裡的話，管理員手動選下去會把一筆預約推進
 //   一個沒有任何操作能離開的狀態。
-const BOOKING_STATUS_OPTIONS = [
-  { value: 'booked', label: '已成立' },
-  { value: 'ended', label: '已結束' },
-  { value: 'cancelled', label: '已取消' },
-];
+const BOOKING_STATUS_OPTIONS = ['booked', 'ended', 'cancelled']
+  .map((value) => ({ value, label: BOOKING_STATUS_LABEL[value] }));
 
 // 新增時的空白資料。用函式而不是常數，因為裡面有陣列——共用同一個物件
 // 會讓上一次沒存檔的編輯殘留到下一次新增。
@@ -514,7 +511,8 @@ export function createAdminView({ tab, sub } = {}) {
           ),
       ]),
       el('div', { class: 'list-item__side' }, [
-        m.status !== 'active' && el('div', { class: 'status-chip' }, '下架'),
+        m.status !== 'active' && el('div', { class: 'status-chip' },
+          MMG_STATUS_OPTIONS.find((o) => o.value === m.status)?.label ?? m.status),
         el('button', { class: 'btn btn--ghost btn--small', onClick: () => openEditor(s, openSchedule(deepCopy(m))) }, '編輯'),
       ]),
     ]);
@@ -525,6 +523,34 @@ export function createAdminView({ tab, sub } = {}) {
     const m = s.editing;
     const setField = (k) => (e) => { m[k] = e.target.value; };
     const setNum = (k) => (e) => { m[k] = e.target.value === '' ? null : Number(e.target.value); };
+    const saveBtn = el('button', {
+      class: 'btn btn--primary btn--small',
+      // 格式不對就不送。紅字是提示，這裡才是真的擋下來——只有紅字的話
+      // 使用者照樣按得下去，然後收到一句後端的錯誤，還要自己回頭找是
+      // 哪一列。
+      onClick: async () => {
+        const errors = scheduleErrors(m);
+        if (errors.length) {
+          await alertDialog({
+            title: '開放時段格式不正確',
+            body: `請修正以下欄位再儲存：\n\n${errors.join('\n')}`,
+          });
+          return;
+        }
+        // 下架之前把這齣戲未來的場次列出來。
+        const before = m.id ? s.items.find((x) => x.id === m.id) : null;
+        if (before && before.status !== 'inactive' && m.status === 'inactive') {
+          if (!await confirmMmgDelist(m.id, m.name)) return;
+        }
+        // 存檔前把排期的工作副本轉回要送出去的形狀。
+        save(
+          m.id ? `/api/admin/mmg/${m.id}` : '/api/admin/mmg', closeSchedule(m),
+          (saved) => { upsert(s.items, saved); closeEditor(s); render(); },
+          { create: !m.id },
+        );
+      },
+    }, m.id ? '儲存' : '新增');
+    const syncSave = () => { saveBtn.disabled = Boolean(listingProblem(m)); };
 
     return el('div', { class: 'section' }, [
       el('div', { class: 'section__label' }, m.id ? `編輯劇本 #${m.id}` : '新增劇本'),
@@ -583,39 +609,12 @@ export function createAdminView({ tab, sub } = {}) {
         }),
       ]),
       el('div', { class: 'section__label', style: 'margin-top:8px' }, '上架期間與公休日'),
-      renderSchedule(m),
+      renderSchedule(m, syncSave),
 
       el('div', { class: 'row', style: 'margin-top:8px' }, [
         el('button', { class: 'btn btn--ghost btn--small',
           onClick: async () => { if (await leaveEditors()) render(); } }, '取消'),
-        el('button', {
-          class: 'btn btn--primary btn--small',
-          disabled: !m.start_booking || Boolean(listingOrderError(m)),
-          // 格式不對就不送。紅字是提示，這裡才是真的擋下來——只有紅字的話
-          // 使用者照樣按得下去，然後收到一句後端的錯誤，還要自己回頭找是
-          // 哪一列。
-          onClick: async () => {
-            const errors = scheduleErrors(m);
-            if (errors.length) {
-              await alertDialog({
-                title: '開放時段格式不正確',
-                body: `請修正以下欄位再儲存：\n\n${errors.join('\n')}`,
-              });
-              return;
-            }
-            // 下架之前把這齣戲未來的場次列出來。
-            const before = m.id ? s.items.find((x) => x.id === m.id) : null;
-            if (before && before.status !== 'inactive' && m.status === 'inactive') {
-              if (!await confirmMmgDelist(m.id, m.name)) return;
-            }
-            // 存檔前把排期的工作副本轉回要送出去的形狀。
-            save(
-              m.id ? `/api/admin/mmg/${m.id}` : '/api/admin/mmg', closeSchedule(m),
-              (saved) => { upsert(s.items, saved); closeEditor(s); render(); },
-              { create: !m.id },
-            );
-          },
-        }, m.id ? '儲存' : '新增'),
+        saveBtn,
       ]),
     ]);
   }
@@ -683,17 +682,29 @@ export function createAdminView({ tab, sub } = {}) {
     return m;
   }
 
-  function renderSchedule(m) {
+  function renderSchedule(m, onListingChange) {
     const sc = m._sched;
+
+    // 開放與終止時間不對時的那一行紅字。
+    //
+    // ★ 只換這一行，不要整張重繪（render）：日期時間是一格一格打的，每打一個數字就算
+    //   改過一次，重繪會把正在打的輸入框換掉，後面的數字就打不進去。
+    const problem = el('div', { class: 'field__error' });
+    const checkListing = () => {
+      problem.textContent = listingProblem(m);
+      problem.hidden = !problem.textContent;
+      onListingChange();
+    };
+    checkListing();
+
     return el('div', { class: 'card card--flat', style: 'display:flex;flex-direction:column;gap:10px' }, [
-      el('div', { class: 'row' }, [
-        field({ label: '開放預約時間（必填）',
-          control: el('input', { type: 'datetime-local', value: m.start_booking ?? '', required: true,
-            onChange: (e) => { m.start_booking = e.target.value || ''; render(); } }) }),
-        field({ label: '預約終止時間',
-          control: el('input', { type: 'datetime-local', value: m.end_booking ?? '',
-            onChange: (e) => { m.end_booking = e.target.value || null; render(); } }) }),
-      ]),
+      // 上下兩行，不並排：年月日加上時分，手機上半行放不下。
+      field({ label: '開放預約時間（必填）',
+        control: el('input', { type: 'datetime-local', value: m.start_booking ?? '', required: true,
+          onChange: (e) => { m.start_booking = e.target.value || ''; checkListing(); } }) }),
+      field({ label: '預約終止時間',
+        control: el('input', { type: 'datetime-local', value: m.end_booking ?? '',
+          onChange: (e) => { m.end_booking = e.target.value || null; checkListing(); } }) }),
       el('div', { class: 'field__hint' },
         '預約終止時間留空＝不打算終止。這是絕對外框，區間外一律訂不到'),
       el('div', { class: 'field__hint' },
@@ -702,10 +713,7 @@ export function createAdminView({ tab, sub } = {}) {
       //   起來，只是不再接這齣的預約。時間過了就訂不到，但狀態維持上架。
       el('div', { class: 'field__hint' },
         '終止時間到了不會自動下架，只是不能再預約；要下架請自行把狀態改成「下架」'),
-      // 開放預約時間是必填的。一齣連開賣時間都掛不出來的戲，代表它還沒真的
-      // 要賣，那它就不該出現在玩家訂得到的清單裡。
-      !m.start_booking && el('div', { class: 'field__error' }, '開放預約時間不能空白'),
-      listingOrderError(m) && el('div', { class: 'field__error' }, listingOrderError(m)),
+      problem,
 
       el('div', { class: 'section__label', style: 'margin-top:4px' }, '公休日'),
       ...sc.closedDays.map((e, i) => renderClosedDay(m, e, i)),
@@ -723,10 +731,15 @@ export function createAdminView({ tab, sub } = {}) {
     ].filter(Boolean));
   }
 
-  /** 終止早於開放時的錯誤字串，沒問題回空字串。 */
-  function listingOrderError(m) {
-    if (!m.start_booking || !m.end_booking) return '';
-    return m.end_booking <= m.start_booking
+  /**
+   * 開放與終止時間有什麼不對，沒問題回空字串。有問題時不能儲存。
+   *
+   * 開放預約時間是必填的。一齣連開賣時間都掛不出來的戲，代表它還沒真的要賣，那它就
+   * 不該出現在玩家訂得到的清單裡。
+   */
+  function listingProblem(m) {
+    if (!m.start_booking) return '開放預約時間不能空白';
+    return m.end_booking && m.end_booking <= m.start_booking
       ? '預約終止時間必須晚於開放預約時間' : '';
   }
 
@@ -819,7 +832,8 @@ export function createAdminView({ tab, sub } = {}) {
       el('div', { class: 'list-item__side' }, [
         u.status === 'banned'
           ? el('div', { class: 'status-chip status-chip--warn' }, '異常停權')
-          : u.status !== 'active' && el('div', { class: 'status-chip' }, '停用'),
+          : u.status !== 'active' && el('div', { class: 'status-chip' },
+            u.status === 'deleted' ? '已刪除' : '停用'),
         el('button', { class: 'btn btn--ghost btn--small', onClick: () => openEditor(s, deepCopy(u)) }, '編輯'),
       ]),
     ]);
