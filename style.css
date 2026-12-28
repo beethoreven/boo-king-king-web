@@ -161,7 +161,7 @@ a:hover { color: #e0b478; }
 
 .select-wrap--disabled::after { border-color: var(--ink-disabled); }
 
-select, input[type="text"], input[type="number"], input[type="date"],
+select, input[type="text"], input[type="number"], input[type="date"], input[type="datetime-local"],
 input[type="time"], input[type="email"], input[type="url"], textarea {
   width: 100%;
   appearance: none;
@@ -176,8 +176,8 @@ input[type="time"], input[type="email"], input[type="url"], textarea {
   font-family: inherit;
 }
 
-input[type="text"], input[type="number"], input[type="email"],
-input[type="date"], input[type="time"], input[type="url"], textarea {
+input[type="text"], input[type="number"], input[type="email"], input[type="date"],
+input[type="datetime-local"], input[type="time"], input[type="url"], textarea {
   padding-right: 18px;
 }
 
@@ -820,6 +820,8 @@ textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
    在講的事（見 admin.js 的 renderException）。 */
 .exc { display: flex; flex-direction: column; gap: 6px; }
 .exc + .exc { margin-top: 10px; }
+/* 窄螢幕放不下一排時，開放與否、移除換到下一行，不要把整頁撐寬。 */
+.exc .row { flex-wrap: wrap; }
 .exc__mode { flex: 0 0 116px; }
 .exc__mode select { padding-right: 32px; }
 .exc__remove { flex: 0 0 auto; }

@@ -8,7 +8,7 @@
 
 import { api } from './api.js';
 import { el, clear, select, field, toast, confirmDialog, alertDialog, spinner, scriptName, asyncLink,
-         dualPrice, dayTypeOf, depositDue, DAY_TYPE_LABEL } from './ui.js';
+         dualPrice, dayTypeOf, depositDue, BOOKING_STATUS_LABEL, DAY_TYPE_LABEL } from './ui.js';
 import { adminMaySave } from './conflicts.js';
 import { cancelPlayerBookings, confirmUserBlock, confirmMmgDelist, confirmRevive, confirmReconfirm } from './impact.js';
 import { showGms } from './gms-dialog.js';
@@ -89,13 +89,8 @@ const MMG_STATUS_OPTIONS = [
   { value: 'inactive', label: '下架' },
 ];
 
-const BOOKING_STATUS_OPTIONS = [
-  { value: 'gm_confirm', label: '待主持確認' },
-  { value: 'gm_reviewed', label: '待收訂金' },
-  { value: 'booked', label: '已成立' },
-  { value: 'ended', label: '已結束' },
-  { value: 'cancelled', label: '已取消' },
-];
+const BOOKING_STATUS_OPTIONS = Object.entries(BOOKING_STATUS_LABEL)
+  .map(([value, label]) => ({ value, label }));
 
 // 新增時的空白資料。用函式而不是常數，因為裡面有陣列——共用同一個物件
 // 會讓上一次沒存檔的編輯殘留到下一次新增。
@@ -501,7 +496,8 @@ export function createAdminView({ tab, sub } = {}) {
           m.gm_slots.filter((g) => g.name).map((g) => `${g.name}（${g.user_ids.length} 人可帶）`).join('、') || '尚未設定角色'),
       ]),
       el('div', { class: 'list-item__side' }, [
-        m.status !== 'active' && el('div', { class: 'status-chip' }, '下架'),
+        m.status !== 'active' && el('div', { class: 'status-chip' },
+          MMG_STATUS_OPTIONS.find((o) => o.value === m.status)?.label ?? m.status),
         el('button', { class: 'btn btn--ghost btn--small', onClick: () => openEditor(s, openSchedule(deepCopy(m))) }, '編輯'),
       ]),
     ]);
@@ -512,6 +508,34 @@ export function createAdminView({ tab, sub } = {}) {
     const m = s.editing;
     const setField = (k) => (e) => { m[k] = e.target.value; };
     const setNum = (k) => (e) => { m[k] = e.target.value === '' ? null : Number(e.target.value); };
+    const saveBtn = el('button', {
+      class: 'btn btn--primary btn--small',
+      // 格式不對就不送。紅字是提示，這裡才是真的擋下來——只有紅字的話
+      // 使用者照樣按得下去，然後收到一句後端的錯誤，還要自己回頭找是
+      // 哪一列。
+      onClick: async () => {
+        const errors = scheduleErrors(m);
+        if (errors.length) {
+          await alertDialog({
+            title: '開放時段格式不正確',
+            body: `請修正以下欄位再儲存：\n\n${errors.join('\n')}`,
+          });
+          return;
+        }
+        // 下架之前把這齣戲未來的場次列出來。
+        const before = m.id ? s.items.find((x) => x.id === m.id) : null;
+        if (before && before.status !== 'inactive' && m.status === 'inactive') {
+          if (!await confirmMmgDelist(m.id, m.name)) return;
+        }
+        // 存檔前把排期的工作副本轉回要送出去的形狀。
+        save(
+          m.id ? `/api/admin/mmg/${m.id}` : '/api/admin/mmg', closeSchedule(m),
+          (saved) => { upsert(s.items, saved); closeEditor(s); render(); },
+          { create: !m.id },
+        );
+      },
+    }, m.id ? '儲存' : '新增');
+    const syncSave = () => { saveBtn.disabled = Boolean(listingProblem(m)); };
 
     return el('div', { class: 'section' }, [
       el('div', { class: 'section__label' }, m.id ? `編輯劇本 #${m.id}` : '新增劇本'),
@@ -586,42 +610,15 @@ export function createAdminView({ tab, sub } = {}) {
       }),
 
       el('div', { class: 'section__label', style: 'margin-top:8px' }, '開放預約的日期與時段'),
-      renderSchedule(m),
+      renderSchedule(m, syncSave),
 
       el('div', { class: 'section__label', style: 'margin-top:8px' }, '主持人角色'),
-      ...m.gm_slots.map((slot, i) => renderGmSlot(m, slot, i)),
+      ...m.gm_slots.map((slot) => renderGmSlot(slot)),
 
       el('div', { class: 'row', style: 'margin-top:8px' }, [
         el('button', { class: 'btn btn--ghost btn--small',
           onClick: async () => { if (await leaveEditors()) render(); } }, '取消'),
-        el('button', {
-          class: 'btn btn--primary btn--small',
-          disabled: !m.start_booking || Boolean(listingOrderError(m)),
-          // 格式不對就不送。紅字是提示，這裡才是真的擋下來——只有紅字的話
-          // 使用者照樣按得下去，然後收到一句後端的錯誤，還要自己回頭找是
-          // 哪一列。
-          onClick: async () => {
-            const errors = scheduleErrors(m);
-            if (errors.length) {
-              await alertDialog({
-                title: '開放時段格式不正確',
-                body: `請修正以下欄位再儲存：\n\n${errors.join('\n')}`,
-              });
-              return;
-            }
-            // 下架之前把這齣戲未來的場次列出來。
-            const before = m.id ? s.items.find((x) => x.id === m.id) : null;
-            if (before && before.status !== 'inactive' && m.status === 'inactive') {
-              if (!await confirmMmgDelist(m.id, m.name)) return;
-            }
-            // 存檔前把排期的工作副本轉回要送出去的形狀。
-            save(
-              m.id ? `/api/admin/mmg/${m.id}` : '/api/admin/mmg', closeSchedule(m),
-              (saved) => { upsert(s.items, saved); closeEditor(s); render(); },
-              { create: !m.id },
-            );
-          },
-        }, m.id ? '儲存' : '新增'),
+        saveBtn,
       ]),
     ]);
   }
@@ -716,21 +713,36 @@ export function createAdminView({ tab, sub } = {}) {
     return m;
   }
 
-  function renderSchedule(m) {
+  function renderSchedule(m, onListingChange) {
     const sc = m._sched;
-    const anyDay = sc.days.some((d) => d.on);
-    const configured = anyDay || sc.exceptions.length
-      || m.start_booking || m.end_booking;
+
+    // 一天都沒勾的後果是「訂不到」，不是「不限制」，要講出來——不然管理員會以為自己已經
+    // 設好了。
+    const closedNotice = el('div', { class: 'notice' },
+      '沒有勾選任何星期，代表常態全部關閉，只有上面列出的特定日期才開放');
+    const checkWeek = () => { closedNotice.hidden = sc.days.some((d) => d.on); };
+    checkWeek();
+
+    // 開放與終止時間不對時的那一行紅字。
+    //
+    // ★ 只換這一行，不要整張重繪（render）：日期時間是一格一格打的，每打一個數字就算
+    //   改過一次，重繪會把正在打的輸入框換掉，後面的數字就打不進去。
+    const problem = el('div', { class: 'field__error' });
+    const checkListing = () => {
+      problem.textContent = listingProblem(m);
+      problem.hidden = !problem.textContent;
+      onListingChange();
+    };
+    checkListing();
 
     return el('div', { class: 'card card--flat', style: 'display:flex;flex-direction:column;gap:10px' }, [
-      el('div', { class: 'row' }, [
-        field({ label: '開放預約時間（必填）',
-          control: el('input', { type: 'datetime-local', value: m.start_booking ?? '', required: true,
-            onChange: (e) => { m.start_booking = e.target.value || ''; render(); } }) }),
-        field({ label: '預約終止時間',
-          control: el('input', { type: 'datetime-local', value: m.end_booking ?? '',
-            onChange: (e) => { m.end_booking = e.target.value || null; render(); } }) }),
-      ]),
+      // 上下兩行，不並排：年月日加上時分，手機上半行放不下。
+      field({ label: '開放預約時間（必填）',
+        control: el('input', { type: 'datetime-local', value: m.start_booking ?? '', required: true,
+          onChange: (e) => { m.start_booking = e.target.value || ''; checkListing(); } }) }),
+      field({ label: '預約終止時間',
+        control: el('input', { type: 'datetime-local', value: m.end_booking ?? '',
+          onChange: (e) => { m.end_booking = e.target.value || null; checkListing(); } }) }),
       el('div', { class: 'field__hint' },
         '預約終止時間留空＝不打算終止。這是絕對外框，區間外就算設了特例日也不會開放'),
       el('div', { class: 'field__hint' },
@@ -739,13 +751,10 @@ export function createAdminView({ tab, sub } = {}) {
       //   起來，只是不再接這齣的預約。時間過了就訂不到，但狀態維持上架。
       el('div', { class: 'field__hint' },
         '終止時間到了不會自動下架，只是不能再預約；要下架請自行把狀態改成「下架」'),
-      // 開放預約時間是必填的。一齣連開賣時間都掛不出來的戲，代表它還沒真的
-      // 要賣，那它就不該出現在玩家訂得到的清單裡。
-      !m.start_booking && el('div', { class: 'field__error' }, '開放預約時間不能空白'),
-      listingOrderError(m) && el('div', { class: 'field__error' }, listingOrderError(m)),
+      problem,
 
       el('div', { class: 'section__label', style: 'margin-top:4px' }, '每週開放時段'),
-      ...sc.days.map((d, wd) => renderWeekday(d, wd)),
+      ...sc.days.map((d, wd) => renderWeekday(d, wd, checkWeek)),
       el('div', { class: 'field__hint' },
         '時段用半形逗號分隔，例如「10:00,14:00,19:00」。'),
 
@@ -762,23 +771,23 @@ export function createAdminView({ tab, sub } = {}) {
       el('div', { class: 'field__hint' },
         '優先序高於每週設定，用來處理臨時公休或臨時加場'),
 
-      // 「還沒設定」跟「設定成全關」的結果看起來一樣，但意思完全不同，
-      // 所以要講出來——不然管理員會以為自己已經設好了。
-      !configured
-        ? el('div', { class: 'notice' }, '尚未設定任何排期，這齣戲目前不限制日期與時間')
-        : (!anyDay && el('div', { class: 'notice' },
-            '沒有勾選任何星期，代表常態全部關閉，只有下面列出的特定日期才開放')),
-    ].filter(Boolean));
+      closedNotice,
+    ]);
   }
 
-  /** 終止早於開放時的錯誤字串，沒問題回空字串。 */
-  function listingOrderError(m) {
-    if (!m.start_booking || !m.end_booking) return '';
-    return m.end_booking <= m.start_booking
+  /**
+   * 開放與終止時間有什麼不對，沒問題回空字串。有問題時不能儲存。
+   *
+   * 開放預約時間是必填的。一齣連開賣時間都掛不出來的戲，代表它還沒真的要賣，那它就
+   * 不該出現在玩家訂得到的清單裡。
+   */
+  function listingProblem(m) {
+    if (!m.start_booking) return '開放預約時間不能空白';
+    return m.end_booking && m.end_booking <= m.start_booking
       ? '預約終止時間必須晚於開放預約時間' : '';
   }
 
-  function renderWeekday(d, wd) {
+  function renderWeekday(d, wd, onToggle) {
     const errNode = el('div', { class: 'field__error', hidden: true });
     const showError = () => {
       const msg = d.on ? parseTimes(d.text).error : '';
@@ -806,6 +815,7 @@ export function createAdminView({ tab, sub } = {}) {
         input.disabled = !d.on;
         row.classList.toggle('is-off', !d.on);
         showError();
+        onToggle();
       },
     });
     const row = el('div', {
@@ -869,56 +879,65 @@ export function createAdminView({ tab, sub } = {}) {
   }
 
   /** 一個主持人角色：名稱 + 已加入的人（標籤，可移除）+ 新增下拉。 */
-  function renderGmSlot(m, slot, index) {
-    const hasName = Boolean((slot.name ?? '').trim());
-    const candidates = state.mmg.gmCandidates.filter((c) => !slot.user_ids.includes(c.id));
+  function renderGmSlot(slot) {
+    const hint = el('div', { class: 'field__hint' });
+    const people = el('div', { class: 'tag-row' });
+    const adder = el('div', {});
 
-    return el('div', { class: 'card card--flat', style: 'display:flex;flex-direction:column;gap:8px' }, [
-      field({
-        label: `角色 ${slot.slot} 名稱`,
-        // 名稱清空時，資料庫的 CHECK 約束要求名單也必須是空的。
-        // 這裡直接連動清掉，讓畫面跟規則一致——不然使用者會在儲存時
-        // 才被擋下，而且不知道為什麼。
-        control: el('input', {
-          type: 'text',
-          value: slot.name ?? '',
-          placeholder: '留空＝這齣戲沒有這個角色',
-          // 打字時只寫值，不重繪。render() 會把整個畫面重建，正在編輯的
-          // 這個欄位也會被換成新節點——焦點跟著消失，打一個字就跳走。
-          // 注音更嚴重：組字中的狀態在元素被銷毀後無法還原，等於完全
-          // 打不了中文。
-          onInput: (e) => { slot.name = e.target.value; },
-          // 依附這個值的 UI（下面的主持人標籤、新增下拉、提示文字）改在
-          // 離開欄位時才更新。change 不會在組字途中觸發，所以不會打斷輸入。
-          onChange: (e) => {
-            slot.name = e.target.value;
-            if (!e.target.value.trim()) slot.user_ids = [];
-            render();
-          },
-        }),
-        hint: hasName ? '' : '留空時不能指派主持人',
-      }),
-      hasName && el('div', { class: 'tag-row' }, [
-        ...slot.user_ids.map((uid) => {
-          const person = state.mmg.gmCandidates.find((c) => c.id === uid);
-          return el('div', { class: 'tag' }, [
-            person ? person.name : `id=${uid}`,
-            el('button', {
-              class: 'tag__remove',
-              'aria-label': '移除',
-              onClick: () => { slot.user_ids = slot.user_ids.filter((x) => x !== uid); render(); },
-            }, '×'),
-          ]);
-        }),
-        !slot.user_ids.length && el('div', { class: 'field__hint' }, '尚未指派主持人'),
-      ]),
-      hasName && candidates.length > 0 && select({
+    // 依附名稱的部分：提示文字、主持人標籤、新增下拉。
+    //
+    // ★ 打字的當下就更新，而且只重畫這幾塊：
+    //   - 不能整張重繪（render）。正在編輯的欄位會被換成新節點，焦點跟著消失，打一個字
+    //     就跳走；注音更嚴重，組字中的狀態在元素被銷毀後無法還原，等於打不了中文。
+    //   - 不能等離開欄位才更新。填完名稱直接按「儲存」時，離開欄位跟按下按鈕是同一下，
+    //     畫面這時候才變的話，按鈕在按下與放開之間被換掉或移位，那一下就沒有作用。
+    const draw = () => {
+      const hasName = Boolean((slot.name ?? '').trim());
+      hint.textContent = hasName ? '' : '留空時不能指派主持人';
+      clear(people);
+      clear(adder);
+      people.hidden = !hasName;
+      adder.hidden = !hasName;
+      if (!hasName) return;
+      for (const uid of slot.user_ids) {
+        const person = state.mmg.gmCandidates.find((c) => c.id === uid);
+        people.append(el('div', { class: 'tag' }, [
+          person ? person.name : `id=${uid}`,
+          el('button', {
+            class: 'tag__remove',
+            'aria-label': '移除',
+            onClick: () => { slot.user_ids = slot.user_ids.filter((x) => x !== uid); draw(); },
+          }, '×'),
+        ]));
+      }
+      if (!slot.user_ids.length) people.append(el('div', { class: 'field__hint' }, '尚未指派主持人'));
+      const candidates = state.mmg.gmCandidates.filter((c) => !slot.user_ids.includes(c.id));
+      if (!candidates.length) return;
+      adder.append(select({
         options: [{ value: '', label: '新增主持人…' }, ...candidates.map((c) => ({ value: c.id, label: c.name }))],
         value: '',
-        onChange: (v) => { if (v) { slot.user_ids.push(Number(v)); render(); } },
+        onChange: (v) => { if (v) { slot.user_ids.push(Number(v)); draw(); } },
         ariaLabel: `為角色 ${slot.slot} 新增主持人`,
+      }));
+    };
+    draw();
+
+    const name = field({
+      label: `角色 ${slot.slot} 名稱`,
+      control: el('input', {
+        type: 'text',
+        value: slot.name ?? '',
+        placeholder: '留空＝這齣戲沒有這個角色',
+        onInput: (e) => { slot.name = e.target.value; draw(); },
+        // 名稱清空時，資料庫的 CHECK 約束要求名單也必須是空的。這裡直接連動清掉，不然
+        // 使用者會在儲存時才被擋下，而且不知道為什麼。等離開欄位才清：先刪光再重打一個
+        // 名稱的途中，指派好的人不該不見。
+        onChange: (e) => { if (!e.target.value.trim()) slot.user_ids = []; },
       }),
-    ]);
+    });
+    name.append(hint);
+    return el('div', { class: 'card card--flat', style: 'display:flex;flex-direction:column;gap:8px' },
+      [name, people, adder]);
   }
 
   // ── 使用者管理 ──────────────────────────────────────────
@@ -990,7 +1009,8 @@ export function createAdminView({ tab, sub } = {}) {
       el('div', { class: 'list-item__side' }, [
         u.status === 'banned'
           ? el('div', { class: 'status-chip status-chip--warn' }, '異常停權')
-          : u.status !== 'active' && el('div', { class: 'status-chip' }, '停用'),
+          : u.status !== 'active' && el('div', { class: 'status-chip' },
+            u.status === 'deleted' ? '已刪除' : '停用'),
         el('button', { class: 'btn btn--ghost btn--small', onClick: () => openEditor(s, deepCopy(u)) }, '編輯'),
       ]),
     ]);
@@ -1721,22 +1741,26 @@ export function bookingEditorNode(ctx) {
   // 自己帶的應收是「改類型之前」那一種的金額，配上新的類型標籤會是一句
   // 錯話。不說比說錯好——清單那一行仍然有後端算好的數字。
   const due = () => (mmg ? depositDue(mmg, item.day_type) : undefined);
-  const depositField = () => field({
+  // 應收與提醒（訂金不足額、超收訂金）跟著打的字更新，只換文字、不換輸入框。
+  //
+  // ★ 不能等離開欄位才更新：打完金額直接按「儲存」時，離開欄位跟按下按鈕是同一下，
+  //   這時候才多出一行提醒的話，按鈕會在按下與放開之間往下移，那一下就沒有作用。
+  const depositWarn = el('div', { class: 'field__warn' });
+  const depositHint = el('div', { class: 'field__hint' });
+  const refreshDeposit = () => {
+    depositWarn.textContent = depositWarning(item.deposit, due());
+    depositWarn.hidden = !depositWarn.textContent;
+    depositHint.textContent = dueHint(item.day_type, due());
+  };
+  const depositBox = field({
     label: '訂金',
     control: el('input', {
       type: 'number', value: item.deposit ?? 0,
-      // 同樣不在打字途中重繪。下面的 warn（訂金與應收金額的關係）
-      // 依附這個值，改成離開欄位時才更新。
-      onInput: (e) => { item.deposit = Number(e.target.value || 0); },
-      // ★ 只重畫這一格，不要 render()：打完金額直接按「儲存」時，離開欄位的這一刻
-      //   如果整張表單重建，按鈕會在按下與放開之間被換掉，那一下就沒有作用。
-      onChange: () => refreshDeposit(),
+      onInput: (e) => { item.deposit = Number(e.target.value || 0); refreshDeposit(); },
     }),
-    warn: depositWarning(item.deposit, due()),
-    hint: dueHint(item.day_type, due()),
   });
-  const depositBox = el('div', {}, depositField());
-  const refreshDeposit = () => { clear(depositBox); depositBox.append(depositField()); };
+  depositBox.append(depositWarn, depositHint);
+  refreshDeposit();
   const dayTypeControl = select({
     options: [
       // 新增場次、還沒選日期時沒有類型可言；選了日期就會自動帶上。

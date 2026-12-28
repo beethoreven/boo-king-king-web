@@ -8,7 +8,7 @@
  */
 
 import { api } from './api.js';
-import { el, clear, field, toast, confirmDialog, alertDialog, spinner } from './ui.js';
+import { el, clear, field, fieldLabel, toast, confirmDialog, alertDialog, spinner } from './ui.js';
 import { refreshStatus } from './auth.js';
 import { FIELDS, validateContact } from './contact.js';
 
@@ -131,7 +131,7 @@ export function createProfileView(onDeleted) {
   function render() {
     clear(root);
     if (state.loading) { root.append(spinner()); return; }
-    if (!state.data) { root.append(el('div', { class: 'empty' }, '讀不到資料')); return; }
+    if (!state.data) { root.append(el('div', { class: 'empty' }, '讀取失敗，請稍後再試')); return; }
 
     const d = state.data;
     emailInput.value = d.email ?? '';
@@ -159,7 +159,7 @@ export function createProfileView(onDeleted) {
         }),
         ...FIELDS.map(({ key, label }) =>
           el('div', { class: 'field' }, [
-            el('div', { class: 'field__label' }, label),
+            fieldLabel(label, inputs[key]),
             inputs[key],
             errorNodes[key],
           ]),

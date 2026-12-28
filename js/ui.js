@@ -65,10 +65,24 @@ export function select({ options, value = '', disabled = false, onChange, ariaLa
   return el('div', { class: `select-wrap${disabled ? ' select-wrap--disabled' : ''}` }, sel);
 }
 
+let fieldSeq = 0;
+
+/** 欄位的標題，連到 control 裡的那一格：螢幕報讀才唸得出是哪一格，點標題也會跳進去。 */
+export function fieldLabel(text, control) {
+  const selector = 'input, select, textarea';
+  const input = control.matches(selector) ? control : control.querySelector(selector);
+  if (!input) return el('div', { class: 'field__label' }, text);
+  if (!input.id) {
+    fieldSeq += 1;
+    input.id = `field-${fieldSeq}`;
+  }
+  return el('label', { class: 'field__label', for: input.id }, text);
+}
+
 /** 帶標題與錯誤訊息的欄位容器。 */
 export function field({ label, control, hint, error, warn }) {
   return el('div', { class: `field${error ? ' field--error' : ''}` }, [
-    label && el('div', { class: 'field__label' }, label),
+    label && fieldLabel(label, control),
     control,
     warn && el('div', { class: 'field__warn' }, warn),
     error && el('div', { class: 'field__error' }, [warnIcon(), error]),
@@ -278,6 +292,19 @@ export function dualPrice(weekday, holiday, { prefix = 'NT$ ' } = {}) {
 }
 
 /** 場次類型的中文。後端 DAY_TYPE_LABEL 加一個「場」字。 */
+/**
+ * 五種場次狀態的說法，編輯畫面的選單與提示用。頁籤的名稱由後端給（db/bookings.py 的
+ * TAB_LABEL），這裡要跟它一字不差：同一個狀態在頁籤與選單叫不同的名字，提示請人選
+ * 「預約成立」時，選單裡會找不到。
+ */
+export const BOOKING_STATUS_LABEL = {
+  gm_confirm: '等待主持人確認',
+  gm_reviewed: '等待支付訂金',
+  booked: '預約成立',
+  ended: '已結束',
+  cancelled: '已取消',
+};
+
 export const DAY_TYPE_LABEL = { weekday: '平日場', holiday: '假日場' };
 
 /**
