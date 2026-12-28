@@ -194,11 +194,19 @@ export function renderGoogleButton(container, onSuccess) {
   }
   // script 還沒載完，等它。輪詢比監聽 load 事件簡單，而且這段只在
   // 登入畫面跑一次。
+  //
+  // 等了 10 秒還沒有（多半是網路或擴充功能擋住了）就說一聲，不然畫面上只有一片空白。
+  // 說完繼續等：只是比較慢的話，按鈕到了照樣換上去。
+  const startedAt = Date.now();
   const timer = setInterval(() => {
-    if (window.google?.accounts?.id) {
+    if (!container.isConnected) {
+      clearInterval(timer);   // 已經離開登入畫面
+    } else if (window.google?.accounts?.id) {
       clearInterval(timer);
+      container.textContent = '';
       start();
+    } else if (!container.textContent && Date.now() - startedAt > 10_000) {
+      container.textContent = '登入按鈕沒有載入，請重新整理這一頁再試';
     }
   }, 100);
-  setTimeout(() => clearInterval(timer), 10000);
 }

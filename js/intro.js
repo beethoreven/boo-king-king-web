@@ -25,7 +25,7 @@
 
 import { api, ApiError, countIntroView, publicIntro, setUnauthorizedHandler } from './api.js';
 import { refreshStatus, hasRole } from './auth.js';
-import { el, clear, toast, dualPrice } from './ui.js';
+import { el, clear, fieldLabel, toast, dualPrice } from './ui.js';
 
 const SITE_NAME = window.__BOO_KING_KING_SITE_NAME__;
 
@@ -601,6 +601,8 @@ function renderEditor(app, initial) {
     rows: '8', maxlength: String(max), placeholder,
     onInput: (e) => { draft[key] = e.target.value; refreshPreview(); },
   }, draft[key]);
+  const synopsis = textarea('synopsis', SYNOPSIS_MAX, '這個劇本是什麼樣的故事');
+  const ownerNote = textarea('owner_note', OWNER_NOTE_MAX, '想對玩家說的話');
 
   clear(app);
   app.append(
@@ -615,7 +617,7 @@ function renderEditor(app, initial) {
         : el('div', { class: 'field__warn' }, '這齣目前是下架狀態，公開網址會顯示「找不到這個劇本」。改回「上架」或「尚未上架」就會公開。'),
 
       el('div', { class: 'field' }, [
-        el('label', { class: 'field__label' }, '封面圖'),
+        el('div', { class: 'field__label' }, '封面圖'),
         coverHolder,
         el('div', { class: 'row' }, [
           coverUploadBtn,
@@ -626,7 +628,7 @@ function renderEditor(app, initial) {
       ]),
 
       el('div', { class: 'field' }, [
-        el('label', { class: 'field__label' }, `類型標籤（最多 ${TAGS_MAX} 個，每個 ${TAG_MAX_CHARS} 字以內）`),
+        fieldLabel(`類型標籤（最多 ${TAGS_MAX} 個，每個 ${TAG_MAX_CHARS} 字以內）`, tagInput),
         tagList,
         el('div', { class: 'row' }, [
           tagInput,
@@ -635,18 +637,18 @@ function renderEditor(app, initial) {
       ]),
 
       el('div', { class: 'field' }, [
-        el('label', { class: 'field__label' }, `劇本簡介（${SYNOPSIS_MAX} 字以內）`),
-        textarea('synopsis', SYNOPSIS_MAX, '這個劇本是什麼樣的故事'),
+        fieldLabel(`劇本簡介（${SYNOPSIS_MAX} 字以內）`, synopsis),
+        synopsis,
       ]),
       el('div', { class: 'field' }, [
-        el('label', { class: 'field__label' }, `角色（最多 ${CHARACTERS_MAX} 個）`),
+        el('div', { class: 'field__label' }, `角色（最多 ${CHARACTERS_MAX} 個）`),
         charList,
         addCharBtn,
         el('div', { class: 'field__hint' }, '沒有名稱的角色不能有介紹或圖片。角色圖選了就直接存，不用按儲存；名稱與介紹要按儲存。圖片可以不放，沒放的角色文字會佔滿整排'),
       ]),
       el('div', { class: 'field' }, [
-        el('label', { class: 'field__label' }, `老闆的話（${OWNER_NOTE_MAX} 字以內）`),
-        textarea('owner_note', OWNER_NOTE_MAX, '想對玩家說的話'),
+        fieldLabel(`老闆的話（${OWNER_NOTE_MAX} 字以內）`, ownerNote),
+        ownerNote,
       ]),
 
       saveBtn,
