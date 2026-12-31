@@ -722,7 +722,8 @@ export function createBookingView() {
     // 一次「確認預約」、多等一趟往返，才看到一件螢幕上早就寫著的事。
     if (state.slot?.is_open === false) problems.push('此時間未開放');
     if (state.slot?.has_conflict) problems.push('本時段有衝突場次，請改選其他時間');
-    if (state.slot?.is_full) problems.push('本時段已額滿');
+    if (state.slot && isTaken(state.slot)) problems.push(SLOT_TAKEN);
+    else if (state.slot?.is_full) problems.push('本時段已額滿');
 
     for (const gm of state.detail?.gm_slots ?? []) {
       if (state.gms[gm.slot - 1] === null) {
@@ -916,15 +917,25 @@ function endTime(start, hours) {
   return `${pad(Math.floor(total / 60) % 24, 2)}:${pad(total % 60, 2)}`;
 }
 
+const SLOT_TAKEN = '這個時段已經被預約了，請改選其他時間';
+
+/**
+ * 這個時段已經被訂走了：有一組成立，或只收一組而且有人訂了。
+ * 這兩種都沒有排隊這回事，講「已額滿」會讓人以為等別人取消就有機會。
+ * 後端 create_booking 用同一條規則。
+ */
+function isTaken(slot) {
+  return slot.has_booked || (slot.is_full && slot.capacity === 1);
+}
+
 /**
  * 玩家看到的時段說明。
  *
  * 序位只對玩家有意義——主持人與管理員看到的是一份照時間排的清單，
  * 誰排第幾對他們不改變任何事。所以這段文字只在這個畫面出現。
  *
- * 已經有一組成立（booked）跟「大家都還在排隊」是兩件事，說法必須分開：
- * 前者代表這個時段實際上已經有人要開了，後面排的就是候補；後者只是
- * 先後順序，誰都還沒定案。
+ * 已經有一組成立（booked）跟「大家都還在排隊」是兩件事：前者那一場確定會開，
+ * 不再收新的預約；後者只是先後順序，誰都還沒定案，可以繼續排。
  */
 function slotMessage(slot) {
   // 店家忙碌日排在最最前面：它比排期的每一層都高。
@@ -943,18 +954,9 @@ function slotMessage(slot) {
   // 前端拿到細節卻選擇不顯示（那樣打開開發者工具照樣看得到）。
   // 管理員與主持人要處理衝突，他們的畫面有完整資訊。
   if (slot.has_conflict) return '本時段有衝突場次，請改選其他時間';
-  // 容量 1 的時段沒有排隊這回事：講「已額滿」會讓人以為等別人取消就有機會，
-  // 但這種時段沒有候補，就是被訂走了。後端 create_booking 用同一條規則。
-  if (slot.is_full) {
-    return slot.capacity === 1
-      ? '這個時段已經被預約了，請改選其他時間'
-      : '本時段已額滿';
-  }
+  if (isTaken(slot)) return SLOT_TAKEN;
+  if (slot.is_full) return '本時段已額滿';
   const position = slot.taken + 1;
-  if (slot.has_booked) {
-    return `本時段已經有排定預約，您將排在第 ${position} 序位，`
-         + '若排定預約未取消，候補將於三天後自動失效。';
-  }
   if (slot.taken > 0) return `本時段目前已有 ${slot.taken} 組預約，您將排在第 ${position} 序位`;
   return '本時段目前可進行預約';
 }
